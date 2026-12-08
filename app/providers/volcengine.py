@@ -51,12 +51,15 @@ class VolcengineProvider:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout) as client:
                 response = await client.request(method, path, json=body, params=params, headers=self.headers)
         except httpx.HTTPError as exc:
-            raise ProviderError(502, {"error": {"code": "ProviderUnavailable", "message": "Volcengine provider unavailable", "retryable": True}}) from exc
+            raise ProviderError(502, {"error": {"code": "ProviderUnavailable", "message": "ModelArk provider unavailable", "retryable": True}}) from exc
         payload = _payload(response)
         return ProviderResponse(response.status_code, payload, _request_headers(response), resource_id=_extract_id(payload))
 
     async def create_session(self, body: dict[str, Any]) -> ProviderResponse:
         return await self._request("POST", "/sessions", body=body)
+
+    async def get_session(self, provider_session_id: str) -> ProviderResponse:
+        return await self._request("GET", f"/sessions/{provider_session_id}")
 
     async def submit_events(self, provider_session_id: str, body: dict[str, Any]) -> ProviderResponse:
         return await self._request("POST", f"/sessions/{provider_session_id}/events", body=body)
@@ -76,7 +79,7 @@ class VolcengineProvider:
             response = await client.send(request, stream=True)
         except httpx.HTTPError as exc:
             await client.aclose()
-            raise ProviderError(502, {"error": {"code": "ProviderUnavailable", "message": "Volcengine stream unavailable", "retryable": True}}) from exc
+            raise ProviderError(502, {"error": {"code": "ProviderUnavailable", "message": "ModelArk stream unavailable", "retryable": True}}) from exc
         if response.is_error:
             await response.aread()
             payload = _payload(response)

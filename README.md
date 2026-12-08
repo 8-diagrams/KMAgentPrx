@@ -1,20 +1,22 @@
 # Cloud Agent Protocol Adapter
 
-这是一个可运行的 FastAPI 服务，对外兼容火山方舟 Knowledge Video API，对内通过 Provider Adapter 转发到火山或其他云 Agent。当前内置 SQLite，持久化层通过 `Storage` Protocol 隔离，后续增加 MySQL/PostgreSQL 时只需实现同一接口并替换 `storage` 工厂，不需要改 API 路由。
+这是一个可运行的 FastAPI 服务，对外兼容 BytePlus ModelArk / 火山方舟的 Knowledge Video API，对内通过 Provider Adapter 转发到 BytePlus、火山或其他云 Agent。国际版默认端点参考 [BytePlus Knowledge Video API](https://docs.byteplus.com/en/docs/modelark/knowledge-video-api-guide)。当前内置 SQLite，持久化层通过 `Storage` Protocol 隔离，后续增加 MySQL/PostgreSQL 时只需实现同一接口并替换 `storage` 工厂，不需要改 API 路由。
 
 ## 功能
 
 - `POST /sessions`：创建会话并把上游 Session ID 映射成代理自己的 ID。
+- `GET /sessions`：按当前下游 Key 列出本地历史 Session，供客户端恢复会话。
+- `GET /sessions/{session_id}`：查询上游 Session 当前状态，并保持代理 Session ID 映射。
 - `POST /sessions/{session_id}/events`：转发消息；支持 `interact` 分享 Token。
 - `GET /sessions/{session_id}/events/stream`：原样透传 `text/event-stream`，支持 `?share_token=...` 或 `Authorization: Bearer sh_...`。
 - `GET /sessions/{session_id}/events`：转发上游历史查询及分页/过滤参数。
 - `POST /sessions/{session_id}/share`：生成 `view` / `interact` 分享 Token。
 - `/admin`：管理台，支持查看任务、筛选状态、中断任务、生成/撤销下游 Key、查看累计费用和按日费用。中断会按官方协议删除对应上游 Session。
-- `/client`：内置浏览器 Agent 客户端，只需填写系统签发的下游 Key；支持自动创建 Session、消息提交、历史刷新和 SSE 实时事件。[client.html](app/static/client.html) 也可作为单文件直接打开。
+- `/client`：内置浏览器 Agent 客户端，只需填写系统签发的下游 Key；左侧可恢复历史 Session，中间为固定输入区和独立滚动的消息区，右侧归集 Agent 的中间产物与最终产物。SSE 支持直接事件、包装事件、增量消息及断线重连，并用状态/历史轮询补偿；同时支持选项按钮、媒体预览和重复日志原位累计。运行中仍可继续向同一 Session 提交消息。[client.html](app/static/client.html) 也可作为单文件直接打开。
 - `GET /health`：健康检查。
-- Provider：默认 `volcengine`；可通过 `X-Agent-Provider` 按 Session 选择其他 adapter。新 adapter 的契约和示例见 [docs/provider-adapters.md](docs/provider-adapters.md)。
+- Provider：国际版默认 `byteplus`，并保留 `volcengine` 兼容别名；可通过 `X-Agent-Provider` 按 Session 选择其他 adapter。新 adapter 的契约和示例见 [docs/provider-adapters.md](docs/provider-adapters.md)。
 
-任务以本地记录为准。事件提交成功后为 `running`；官方知识视频协议没有统一的成功事件，失败状态会根据 `session.status_idle + retries_exhausted` 更新。费用优先读取上游可能返回的 `usage.cost`、`usage.total_cost` 或 `cost`；官方 Session API 当前不承诺返回账单金额，因此可用 `TASK_DEFAULT_COST` 配置每个已受理任务的固定估算费用。管理台费用用于代理侧归集，不代替火山正式账单。
+任务以本地记录为准。事件提交成功后为 `running`；官方知识视频协议没有统一的成功事件，失败状态会根据 `session.status_idle + retries_exhausted` 更新。费用优先读取上游可能返回的 `usage.cost`、`usage.total_cost` 或 `cost`；官方 Session API 当前不承诺返回账单金额，因此可用 `TASK_DEFAULT_COST` 配置每个已受理任务的固定估算费用。管理台费用用于代理侧归集，不代替 BytePlus 正式账单。
 
 ## 启动
 
@@ -23,7 +25,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# 编辑 .env，至少设置 ADMIN_TOKEN；使用火山 provider 时再设置 VOLCENGINE_API_KEY
+# 编辑 .env，至少设置 ADMIN_TOKEN、BYTEPLUS_API_KEY，并确认项目实际区域端点
 set -a; source .env; set +a
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
@@ -90,4 +92,4 @@ pytest -q
 python3 -m py_compile app/*.py
 ```
 
-服务不会把任何 provider 的密钥写入响应、日志或数据库。火山地址可用 `VOLCENGINE_BASE_URL` 覆盖，方便在集成测试中指向 mock server。
+服务不会把任何 provider 的密钥写入响应、日志或数据库。国际版优先读取 `BYTEPLUS_BASE_URL` / `BYTEPLUS_API_KEY`；旧的 `VOLCENGINE_BASE_URL` / `VOLCENGINE_API_KEY` 仍可使用。

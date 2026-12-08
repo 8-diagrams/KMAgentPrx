@@ -11,7 +11,7 @@
 
 ## Adapter 契约
 
-实现 [base.py](../app/providers/base.py) 中的五个动作：
+实现 [base.py](../app/providers/base.py) 中的六个动作：
 
 ```python
 import json
@@ -37,6 +37,14 @@ class ExampleCloudProvider:
             {"id": cloud.id, "type": "session", "status": "idle", "title": body.get("title")},
             resource_id=cloud.id,
         )
+
+    async def get_session(self, provider_session_id: str) -> ProviderResponse:
+        cloud = await example_sdk.get_agent_thread(provider_session_id)
+        return ProviderResponse(200, {
+            "id": cloud.id,
+            "type": "session",
+            "status": to_volc_session_status(cloud.status),
+        }, resource_id=cloud.id)
 
     async def submit_events(self, provider_session_id: str, body: dict[str, Any]) -> ProviderResponse:
         # 从 body["events"][0] 读取火山 user.message，再转换为厂商消息。
@@ -102,7 +110,7 @@ DEFAULT_AGENT_PROVIDER=example
 
 ```bash
 AGENT_PROVIDER_ADAPTERS=example=app.providers.example:create_provider,other=app.providers.other:create_provider
-DEFAULT_AGENT_PROVIDER=volcengine
+DEFAULT_AGENT_PROVIDER=byteplus
 ```
 
 按请求选择：

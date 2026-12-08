@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Cloud Agent Client</title>
+  <title>BytePlus Knowledge Video Client</title>
   <style>
     :root { --ink:#172033; --muted:#667085; --line:#e4e9f1; --bg:#f4f7fb; --card:#fff; --blue:#1769e0; --blue2:#0e53b7; --green:#16835d; --red:#c33636; }
     * { box-sizing:border-box; }
     body { margin:0; color:var(--ink); background:var(--bg); font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-    .shell { display:grid; grid-template-columns:280px minmax(0,1fr); height:100vh; }
+    .shell { display:grid; grid-template-columns:280px minmax(420px,1fr) 360px; height:100vh; }
     aside { padding:24px 18px; border-right:1px solid var(--line); background:#fbfcfe; overflow:auto; }
-    main { min-width:0; display:flex; flex-direction:column; }
+    main { min-width:0; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
     h1 { margin:0 0 4px; font-size:20px; }
     h2 { margin:24px 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
     .muted { color:var(--muted); font-size:12px; }
     label { display:block; margin:12px 0 5px; font-weight:600; }
-    input,textarea,button { font:inherit; }
-    input,textarea { width:100%; border:1px solid #cfd7e5; border-radius:9px; padding:10px 11px; background:white; outline:none; }
-    input:focus,textarea:focus { border-color:var(--blue); box-shadow:0 0 0 3px #1769e018; }
+    input,textarea,button,select { font:inherit; }
+    input,textarea,select { width:100%; border:1px solid #cfd7e5; border-radius:9px; padding:10px 11px; background:white; outline:none; }
+    input:focus,textarea:focus,select:focus { border-color:var(--blue); box-shadow:0 0 0 3px #1769e018; }
     button { border:0; border-radius:9px; padding:9px 13px; color:white; background:var(--blue); cursor:pointer; font-weight:600; }
     button:hover { background:var(--blue2); }
     button:disabled { opacity:.5; cursor:not-allowed; }
@@ -32,9 +32,22 @@
     .dot.ok { background:var(--green); box-shadow:0 0 0 4px #16835d18; }
     .dot.bad { background:var(--red); }
     .session-id { word-break:break-all; font:11px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--muted); }
-    header { height:68px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 24px; border-bottom:1px solid var(--line); background:#ffffffcc; backdrop-filter:blur(8px); }
+    .session-list { display:grid; gap:7px; margin-top:8px; }
+    .session-item { display:block; width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:white; text-align:left; font-weight:500; }
+    .session-item:hover,.session-item.active { color:#075ecc; border-color:#9fc2f3; background:#eef5ff; }
+    .session-item strong,.session-item small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .session-item small { margin-top:2px; color:var(--muted); font-size:10px; font-weight:400; }
+    header { min-height:68px; flex:none; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 24px; border-bottom:1px solid var(--line); background:#ffffffcc; backdrop-filter:blur(8px); }
     header strong { font-size:16px; }
-    #messages { flex:1; overflow:auto; padding:28px max(24px,calc((100% - 820px)/2)); }
+    .header-status { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; }
+    .session-state { padding:4px 8px; border-radius:999px; color:#344054; background:#e9eef6; font-size:12px; }
+    .session-state.running { color:#075d43; background:#dff5ec; }
+    .session-state.running::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:#18a474; animation:pulse 1.2s ease-in-out infinite; }
+    .messages-wrap { position:relative; flex:1 1 0; min-height:0; overflow:hidden; }
+    #messages { width:100%; height:100%; overflow-y:auto; overflow-x:hidden; scrollbar-gutter:stable; overscroll-behavior:contain; padding:28px max(24px,calc((100% - 820px)/2)); }
+    .jump-latest { position:absolute; right:22px; bottom:14px; display:none; width:38px; height:38px; min-width:0; padding:0; border:1px solid #cfd7e5; border-radius:50%; color:var(--ink); background:white; box-shadow:0 6px 18px #17203324; font-size:20px; line-height:1; }
+    .jump-latest.visible { display:grid; place-items:center; }
+    .jump-latest:hover { color:white; background:var(--blue); }
     .empty { max-width:620px; margin:15vh auto 0; text-align:center; color:var(--muted); }
     .empty .mark { width:52px; height:52px; margin:0 auto 14px; display:grid; place-items:center; border-radius:15px; color:white; background:linear-gradient(145deg,#1769e0,#7a52d8); font-size:24px; }
     .message { display:flex; margin:0 0 18px; gap:10px; align-items:flex-start; }
@@ -45,27 +58,77 @@
     .user .bubble { color:white; border:0; border-radius:13px 4px 13px 13px; background:var(--blue); }
     .bubble a { color:#075ecc; }
     .user .bubble a { color:white; }
+    .video-gallery { display:grid; gap:10px; width:min(680px,72vw); margin-top:10px; }
+    .video-card { overflow:hidden; border:1px solid #27364d; border-radius:9px; background:#101828; }
+    .video-card video { display:block; width:100%; max-height:420px; background:#101828; }
+    .video-card a { display:block; padding:7px 10px; color:#d5e7ff; background:#172033; font-size:12px; text-decoration:none; }
+    .video-card a:hover { text-decoration:underline; }
+    .choice-list { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
+    .choice-list button { padding:7px 10px; border:1px solid #9fc2f3; border-radius:999px; color:#075ecc; background:#eef5ff; font-size:12px; font-weight:600; }
+    .choice-list button:hover { color:white; background:var(--blue); }
+    .image-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; width:min(620px,70vw); margin-top:10px; }
+    .image-gallery a { display:block; overflow:hidden; border:1px solid var(--line); border-radius:9px; background:#f2f4f7; }
+    .image-gallery img { display:block; width:100%; height:180px; object-fit:contain; background:#f8fafc; }
+    .repeat { display:none; align-self:center; flex:none; min-width:27px; padding:2px 6px; border-radius:999px; color:#475467; background:#e9eef6; font-size:11px; font-weight:700; text-align:center; }
+    .repeat.visible { display:inline-block; }
     .event { margin:0 auto 14px; width:max-content; max-width:90%; padding:5px 10px; border-radius:999px; color:var(--muted); background:#e8edf5; font-size:12px; }
+    .event .repeat { margin-left:6px; vertical-align:1px; }
     .event.error { color:#9c1c1c; background:#ffe5e5; }
-    .composer-wrap { flex:none; padding:12px max(24px,calc((100% - 820px)/2)) 20px; background:linear-gradient(#f4f7fb00,#f4f7fb 28%); }
+    .live-activity { display:flex; align-items:center; gap:8px; margin:0 auto 14px; width:max-content; max-width:90%; padding:7px 11px; border:1px solid #b7ddcf; border-radius:999px; color:#075d43; background:#eaf8f3; font-size:12px; }
+    .live-dots { display:inline-flex; gap:3px; }
+    .live-dots i { width:5px; height:5px; border-radius:50%; background:#18a474; animation:live-dot 1.2s ease-in-out infinite; }
+    .live-dots i:nth-child(2) { animation-delay:.15s; }
+    .live-dots i:nth-child(3) { animation-delay:.3s; }
+    .live-activity.idle { color:#475467; border-color:#d0d5dd; background:#f2f4f7; }
+    .composer-wrap { position:relative; z-index:5; flex:0 0 auto; padding:12px max(24px,calc((100% - 820px)/2)) 20px; background:linear-gradient(#f4f7fb00,#f4f7fb 28%); }
+    .material { display:grid; grid-template-columns:130px minmax(0,1fr); gap:8px; margin:0 0 8px; }
     .composer { display:flex; gap:10px; align-items:flex-end; padding:10px; border:1px solid #cfd7e5; border-radius:15px; background:white; box-shadow:0 8px 26px #1f3b5d18; }
     .composer textarea { min-height:46px; max-height:180px; resize:none; border:0; box-shadow:none; padding:10px; }
-    .composer button { height:42px; min-width:72px; }
+    .composer button { display:grid; place-items:center; width:42px; height:42px; min-width:42px; padding:0; border-radius:50%; }
+    .composer button svg { width:20px; height:20px; }
+    .send-spinner { width:19px; height:19px; border:2px solid #ffffff66; border-top-color:white; border-radius:50%; animation:spin .75s linear infinite; }
+    .running-send { animation:pulse 1.2s ease-in-out infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    @keyframes pulse { 0%,100% { opacity:.55; transform:scale(.92); } 50% { opacity:1; transform:scale(1.05); } }
+    @keyframes live-dot { 0%,60%,100% { opacity:.35; transform:translateY(0); } 30% { opacity:1; transform:translateY(-3px); } }
+    .artifacts-panel { min-width:0; display:flex; flex-direction:column; border-left:1px solid var(--line); background:#fbfcfe; }
+    .artifacts-panel header { background:white; }
+    .artifact-list { flex:1; min-height:0; overflow-y:auto; padding:14px; }
+    .artifact-empty { margin:25vh auto 0; max-width:240px; color:var(--muted); text-align:center; font-size:12px; }
+    .artifact-group { margin-bottom:18px; }
+    .artifact-group h2 { margin:0 0 8px; }
+    .artifact-grid { display:grid; gap:10px; }
+    .artifact-card { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:white; box-shadow:0 2px 6px #233a5b0a; }
+    .artifact-card img,.artifact-card video { display:block; width:100%; max-height:260px; object-fit:contain; background:#101828; }
+    .artifact-card img { background:#f8fafc; }
+    .artifact-card a { display:block; padding:7px 9px; color:#075ecc; font-size:12px; text-decoration:none; }
+    .artifact-card a:hover { text-decoration:underline; }
     details { margin-top:16px; }
     summary { cursor:pointer; color:var(--muted); }
+    @media (max-width:1100px) {
+      .shell { grid-template-columns:260px minmax(0,1fr); height:auto; min-height:100vh; }
+      aside,main { height:100vh; }
+      .artifacts-panel { grid-column:1/-1; height:440px; border-left:0; border-top:1px solid var(--line); }
+      .artifact-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+      .artifact-empty { grid-column:1/-1; margin:80px auto; }
+    }
     @media (max-width:760px) {
       .shell { display:block; height:auto; min-height:100vh; }
-      aside { border-right:0; border-bottom:1px solid var(--line); }
+      aside { height:auto; border-right:0; border-bottom:1px solid var(--line); }
       main { height:70vh; min-height:560px; }
+      .artifacts-panel { height:auto; min-height:420px; }
+      .artifact-list { display:block; }
       .bubble { max-width:88%; }
+      .image-gallery { width:min(100%,70vw); grid-template-columns:1fr; }
+      .video-gallery { width:min(100%,72vw); }
     }
   </style>
 </head>
 <body>
 <div class="shell">
   <aside>
-    <h1>Cloud Agent</h1>
-    <div class="muted">火山协议兼容客户端</div>
+    <h1>Knowledge Video</h1>
+    <div class="muted">BytePlus ModelArk · 火山协议兼容</div>
 
     <div class="status"><span id="statusDot" class="dot"></span><span id="statusText">等待配置 Key</span></div>
 
@@ -77,7 +140,7 @@
     <div class="muted" style="margin-top:6px">Key 只保存在当前浏览器标签页。</div>
 
     <label for="sessionTitle">Session 标题</label>
-    <input id="sessionTitle" value="Cloud Agent 对话" maxlength="255">
+    <input id="sessionTitle" value="Knowledge Video" maxlength="255">
     <div class="row" style="margin-top:10px">
       <button id="newSession" type="button">新建 Session</button>
       <button id="loadHistory" class="secondary" type="button">刷新历史</button>
@@ -85,6 +148,12 @@
 
     <h2>当前 Session</h2>
     <div id="sessionId" class="session-id">尚未创建</div>
+
+    <div class="row" style="justify-content:space-between;margin-top:18px">
+      <h2 style="margin:0">历史会话</h2>
+      <button id="refreshSessions" class="secondary" type="button" title="刷新历史会话" aria-label="刷新历史会话">↻</button>
+    </div>
+    <div id="sessionList" class="session-list"><div class="muted">配置 Key 后加载</div></div>
 
     <details>
       <summary>高级设置</summary>
@@ -96,17 +165,38 @@
   </aside>
 
   <main>
-    <header><strong id="chatTitle">新对话</strong><span id="streamState" class="muted">SSE 未连接</span></header>
-    <div id="messages">
-      <div id="empty" class="empty"><div class="mark">A</div><h1>开始调用云端 Agent</h1><p>填写系统签发的 API Key，然后直接发送消息。客户端会自动创建 Session 并连接实时事件流。</p></div>
+    <header>
+      <strong id="chatTitle">新对话</strong>
+      <div class="header-status"><span id="sessionState" class="session-state">Session 未创建</span><span id="streamState" class="muted">SSE 未连接</span></div>
+    </header>
+    <div class="messages-wrap">
+      <div id="messages">
+        <div id="empty" class="empty"><div class="mark">V</div><h1>制作一条知识讲解视频</h1><p>填写系统签发的 API Key，用一句话描述主题、语言、时长和受众。客户端会先连接 SSE，再向 BytePlus Knowledge Video Agent 提交任务。</p></div>
+      </div>
+      <button id="jumpLatest" class="jump-latest" type="button" title="滚动到最新消息" aria-label="滚动到最新消息">↓</button>
     </div>
     <div class="composer-wrap">
+      <div class="material">
+        <select id="materialType" title="可选素材类型">
+          <option value="">不附加素材</option>
+          <option value="document">PDF 文档 URL</option>
+          <option value="image">图片 URL</option>
+          <option value="video">参考视频 URL</option>
+        </select>
+        <input id="materialUrl" inputmode="url" placeholder="可选：公开可读或签名 HTTPS 文件 URL">
+      </div>
       <div class="composer">
-        <textarea id="prompt" rows="1" placeholder="输入任务，Enter 发送，Shift+Enter 换行"></textarea>
-        <button id="send" type="button">发送</button>
+        <textarea id="prompt" rows="1" placeholder="例如：Make a 60-second video in English explaining caching with an everyday example."></textarea>
+        <button id="send" type="button" title="发送" aria-label="发送"></button>
       </div>
     </div>
   </main>
+  <section class="artifacts-panel" aria-label="Agent 产物">
+    <header><strong>Agent 产物</strong><span id="artifactCount" class="muted">0 项</span></header>
+    <div id="artifactList" class="artifact-list">
+      <div id="artifactEmpty" class="artifact-empty">运行过程中产生的图片、视频等中间产物和最终产物会显示在这里。</div>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -118,7 +208,12 @@
   const state = {
     key: readStorage('sessionStorage', 'kmagentprx.key'),
     baseUrl: readStorage('localStorage', 'kmagentprx.baseUrl') || sameOriginBase || 'http://127.0.0.1:8000',
-    sessionId: '', controller: null, streamReady: false, seen: new Set()
+    sessionId: '', sessionStatus: '', controller: null, streamReady: false,
+    taskRunning: false, submitting: false, pollTimer: null, pollErrorShown: false, historyLoading: '',
+    autoFollow: true, runningSince: 0, runtimeTimer: null,
+    statusEndpointAvailable: true, liveActivity: null, reconnectTimer: null, reconnectAttempt: 0,
+    partialMessages: new Map(), lastSseAt: 0,
+    eventRows: new Map(), contentRows: new Map(), notices: new Map(), artifacts: new Map(), sessions: []
   };
   $('apiKey').value = state.key;
   $('apiBase').value = state.baseUrl;
@@ -144,129 +239,602 @@
     const response = await fetch(apiUrl(path), { ...options, headers });
     const contentType = response.headers.get('content-type') || '';
     const payload = contentType.includes('json') ? await response.json() : await response.text();
-    if (!response.ok) throw new Error(errorMessage(payload, `HTTP ${response.status}`));
+    if (!response.ok) {
+      const error = new Error(errorMessage(payload, `HTTP ${response.status}`)); error.status = response.status; throw error;
+    }
     return payload;
   }
 
   function hideEmpty() { $('empty')?.remove(); }
 
-  function appendRichText(container, text) {
+  function scrollToLatest(force=false) {
+    const messages = $('messages');
+    if (!force && !state.autoFollow) { $('jumpLatest').classList.add('visible'); return; }
+    requestAnimationFrame(() => {
+      messages.scrollTop = messages.scrollHeight;
+      state.autoFollow = true; $('jumpLatest').classList.remove('visible');
+    });
+  }
+
+  function appendRichText(container, text, hiddenUrls=[]) {
     const value = String(text || '');
-    const pattern = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)|(https:\/\/[^\s<]+)/g;
+    const hidden = new Set(hiddenUrls);
+    const pattern = /!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)|\[([^\]]+)\]\((https:\/\/[^)\s]+)\)|`(https:\/\/[^`\s]+)`|(https:\/\/[^\s<`]+)/g;
     let cursor = 0, match;
     while ((match = pattern.exec(value))) {
       container.append(document.createTextNode(value.slice(cursor, match.index)));
+      const href = match[2] || match[4] || match[5] || match[6];
+      if (hidden.has(href)) { cursor = pattern.lastIndex; continue; }
       const link = document.createElement('a');
-      link.href = match[2] || match[3];
-      link.textContent = match[1] || match[3];
+      link.href = href;
+      link.textContent = match[2] ? (match[1] || '查看图片') : (match[3] || link.href);
       link.target = '_blank'; link.rel = 'noopener noreferrer';
       container.append(link); cursor = pattern.lastIndex;
     }
     container.append(document.createTextNode(value.slice(cursor)));
   }
 
-  function addMessage(role, text, id='') {
-    if (id && state.seen.has(id)) return;
-    if (id) state.seen.add(id);
+  function imageUrls(event, text='') {
+    const urls = [], add = value => {
+      if (typeof value !== 'string') return;
+      if (/^https:\/\//i.test(value) || /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(value)) urls.push(value);
+    };
+    if (Array.isArray(event?.content)) event.content.forEach(block => {
+      if (!block || !['image','image_url','output_image'].includes(block.type)) return;
+      add(block.url); add(block.image_url); add(block.image_url?.url); add(block.source?.url);
+      if (block.source?.type === 'base64' && /^image\/(?:png|jpeg|gif|webp|avif)$/i.test(block.source.media_type || '') && block.source.data) {
+        add(`data:${block.source.media_type};base64,${block.source.data}`);
+      }
+    });
+    for (const match of String(text).matchAll(/!\[[^\]]*\]\((https:\/\/[^)\s]+)\)/g)) add(match[1]);
+    for (const match of String(text).matchAll(/\[[^\]]*(?:image|图片|图像|原图)[^\]]*\]\((https:\/\/[^)\s]+)\)/gi)) add(match[1]);
+    for (const match of String(text).matchAll(/https:\/\/[^\s)`<]+/g)) {
+      if (/\.(?:png|jpe?g|gif|webp|avif)(?:\?|$)/i.test(match[0])) add(match[0]);
+    }
+    return [...new Set(urls)];
+  }
+
+  function videoUrls(event, text='') {
+    const urls = [], add = value => {
+      if (typeof value !== 'string') return;
+      if (/^https:\/\//i.test(value) || /^data:video\/(?:mp4|webm|ogg);base64,/i.test(value)) urls.push(value);
+    };
+    if (Array.isArray(event?.content)) event.content.forEach(block => {
+      if (!block || !['video','video_url','output_video'].includes(block.type)) return;
+      add(block.url); add(block.video_url); add(block.video_url?.url); add(block.source?.url);
+      if (block.source?.type === 'base64' && /^video\/(?:mp4|webm|ogg)$/i.test(block.source.media_type || '') && block.source.data) {
+        add(`data:${block.source.media_type};base64,${block.source.data}`);
+      }
+    });
+    for (const match of String(text).matchAll(/\[[^\]]*(?:video|视频|下载)[^\]]*\]\((https:\/\/[^)\s]+)\)/gi)) add(match[1]);
+    for (const match of String(text).matchAll(/https:\/\/[^\s)`<]+/g)) {
+      if (/\.(?:mp4|webm|ogv|ogg|mov|m4v|m3u8)(?:\?|$)/i.test(match[0])) add(match[0]);
+    }
+    return [...new Set(urls)];
+  }
+
+  function artifactStage(event, text, kind) {
+    if (event?.is_final === true || event?.final === true) return 'final';
+    const marker = `${event?.type || ''} ${event?.status || ''} ${event?.stage || ''} ${text || ''}`.toLowerCase();
+    return /(?:final|completed|complete|ready|download|最终|完成|成片|下载)/.test(marker) ? 'final' : 'intermediate';
+  }
+
+  function renderArtifacts() {
+    const container = $('artifactList'); container.replaceChildren();
+    const items = [...state.artifacts.values()]; $('artifactCount').textContent = `${items.length} 项`;
+    if (!items.length) {
+      const empty = document.createElement('div'); empty.id = 'artifactEmpty'; empty.className = 'artifact-empty';
+      empty.textContent = '运行过程中产生的图片、视频等中间产物和最终产物会显示在这里。'; container.append(empty); return;
+    }
+    [['intermediate','中间产物'],['final','最终产物']].forEach(([stage, label]) => {
+      const groupItems = items.filter(item => item.stage === stage); if (!groupItems.length) return;
+      const group = document.createElement('section'); group.className = 'artifact-group';
+      const heading = document.createElement('h2'); heading.textContent = `${label} · ${groupItems.length}`;
+      const grid = document.createElement('div'); grid.className = 'artifact-grid';
+      groupItems.forEach(item => {
+        const card = document.createElement('article'); card.className = 'artifact-card';
+        if (item.kind === 'image') {
+          const image = document.createElement('img'); image.src = item.url; image.alt = label; image.loading = 'lazy'; image.onerror = () => card.remove(); card.append(image);
+        } else {
+          const video = document.createElement('video'); video.src = item.url; video.controls = true; video.preload = 'metadata'; video.playsInline = true; card.append(video);
+        }
+        const link = document.createElement('a'); link.href = item.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.textContent = item.kind === 'image' ? '查看原图' : '打开视频'; card.append(link); grid.append(card);
+      });
+      group.append(heading, grid); container.append(group);
+    });
+  }
+
+  function collectArtifacts(event, text, images, videos) {
+    [...images.map(url => ({kind:'image', url})), ...videos.map(url => ({kind:'video', url}))].forEach(item => {
+      const key = `${item.kind}\u0000${item.url}`, stage = artifactStage(event, text, item.kind), existing = state.artifacts.get(key);
+      if (!existing || (existing.stage === 'intermediate' && stage === 'final')) state.artifacts.set(key, {...item, stage});
+    });
+    renderArtifacts();
+  }
+
+  function choiceOptions(event, text='') {
+    const choices = [], add = item => {
+      if (typeof item === 'string') choices.push({label:item.trim(), value:item.trim()});
+      else if (item && typeof item === 'object') {
+        const label = String(item.label || item.title || item.text || item.value || '').trim();
+        const value = String(item.value || item.text || item.label || item.title || '').trim();
+        if (label && value) choices.push({label, value});
+      }
+    };
+    [event?.options, event?.choices, event?.data?.options, event?.data?.choices].forEach(items => { if (Array.isArray(items)) items.forEach(add); });
+    if (Array.isArray(event?.content)) event.content.forEach(block => {
+      if (block && ['options','choices','selection'].includes(block.type)) {
+        const items = block.options || block.choices || block.items || []; if (Array.isArray(items)) items.forEach(add);
+      }
+    });
+    if (!choices.length && /(?:选择|请选择|选项|你希望|choose|select|which|prefer|option)/i.test(text)) {
+      String(text).split('\n').forEach(line => {
+        const match = line.match(/^\s*(?:\d+[.)]|[A-Z][.)]|[-*])\s+(.{1,100})\s*$/i);
+        if (match) add(match[1]);
+      });
+    }
+    const unique = new Map(); choices.forEach(choice => { if (choice.label && choice.value) unique.set(choice.value, choice); });
+    const result = [...unique.values()]; return result.length >= 2 && result.length <= 10 ? result : [];
+  }
+
+  function renderBubble(bubble, role, text, images=[], videos=[], choices=[]) {
+    bubble.replaceChildren(); appendRichText(bubble, text, images);
+    if (role === 'agent') {
+      if (videos.length) {
+        const gallery = document.createElement('div'); gallery.className = 'video-gallery';
+        videos.forEach((url, index) => {
+          const card = document.createElement('div'); card.className = 'video-card';
+          const video = document.createElement('video'); video.controls = true; video.preload = 'metadata'; video.playsInline = true; video.src = url;
+          const link = document.createElement('a'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = `打开视频${videos.length > 1 ? ` ${index + 1}` : ''}`;
+          card.append(video, link); gallery.append(card);
+        });
+        bubble.append(gallery);
+      }
+      if (images.length) {
+        const gallery = document.createElement('div'); gallery.className = 'image-gallery';
+        images.forEach((url, index) => {
+          const link = document.createElement('a'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          const img = document.createElement('img'); img.src = url; img.alt = `Agent 返回图片 ${index + 1}`; img.loading = 'lazy';
+          img.onerror = () => link.remove(); link.append(img); gallery.append(link);
+        });
+        bubble.append(gallery);
+      }
+      if (choices.length) {
+        const list = document.createElement('div'); list.className = 'choice-list';
+        choices.forEach(choice => {
+          const button = document.createElement('button'); button.type = 'button'; button.textContent = choice.label; button.title = `提交选项：${choice.label}`;
+          button.onclick = () => { $('prompt').value = choice.value; resizePrompt(); void send(); };
+          list.append(button);
+        });
+        bubble.append(list);
+      }
+    }
+  }
+
+  function bumpRepeat(entry) {
+    entry.repeats += 1;
+    entry.repeat.textContent = `+${entry.repeats}`;
+    entry.repeat.title = `相同内容又出现了 ${entry.repeats} 次`;
+    entry.repeat.classList.add('visible');
+    $('messages').append(entry.row); keepLiveActivityLast();
+    scrollToLatest();
+  }
+
+  function keepLiveActivityLast() {
+    if (state.liveActivity?.row?.isConnected) $('messages').append(state.liveActivity.row);
+  }
+
+  function setLiveActivity(text, kind='running') {
+    if (!state.liveActivity?.row?.isConnected) {
+      const row = document.createElement('div'); row.className = 'live-activity';
+      const dots = document.createElement('span'); dots.className = 'live-dots'; dots.setAttribute('aria-hidden', 'true');
+      dots.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
+      const label = document.createElement('span'); row.append(dots, label); state.liveActivity = {row, dots, label};
+    }
+    state.liveActivity.label.textContent = text;
+    state.liveActivity.row.classList.toggle('idle', kind !== 'running');
+    state.liveActivity.dots.style.display = kind === 'running' ? 'inline-flex' : 'none';
+    $('messages').append(state.liveActivity.row); scrollToLatest();
+  }
+
+  function addMessage(role, text, id='', images=[], videos=[], choices=[]) {
+    const value = String(text || ''), media = [...new Set(images)], clips = [...new Set(videos)];
+    const actions = choices.map(choice => ({label:String(choice.label), value:String(choice.value)}));
+    const signature = `${role}\u0000${value}\u0000${media.join('\u0000')}\u0000${clips.join('\u0000')}\u0000${actions.map(choice => choice.value).join('\u0000')}`;
+    let entry = id ? state.eventRows.get(id) : null;
+    if (entry && entry.signature === signature) return;
+    if (entry) {
+      if (state.contentRows.get(entry.signature) === entry) state.contentRows.delete(entry.signature);
+      entry.text = value; entry.role = role; entry.images = media; entry.videos = clips; entry.choices = actions; entry.signature = signature; entry.repeats = 0; entry.repeat.classList.remove('visible');
+      renderBubble(entry.bubble, role, value, media, clips, actions); state.contentRows.set(signature, entry);
+      $('messages').append(entry.row); keepLiveActivityLast(); scrollToLatest(); return;
+    }
+    entry = state.contentRows.get(signature);
+    if (entry) { if (id) state.eventRows.set(id, entry); bumpRepeat(entry); return; }
     hideEmpty();
     const row = document.createElement('div'); row.className = `message ${role}`;
     const avatar = document.createElement('div'); avatar.className = 'avatar'; avatar.textContent = role === 'user' ? '你' : 'AI';
-    const bubble = document.createElement('div'); bubble.className = 'bubble'; appendRichText(bubble, text);
-    row.append(avatar, bubble); $('messages').append(row); row.scrollIntoView({ behavior:'smooth', block:'end' });
+    const bubble = document.createElement('div'); bubble.className = 'bubble'; renderBubble(bubble, role, value, media, clips, actions);
+    const repeat = document.createElement('span'); repeat.className = 'repeat';
+    entry = {row, bubble, repeat, role, text:value, images:media, videos:clips, choices:actions, signature, repeats:0};
+    row.append(avatar, bubble, repeat); $('messages').append(row);
+    if (id) state.eventRows.set(id, entry); state.contentRows.set(signature, entry); keepLiveActivityLast(); scrollToLatest();
   }
 
-  function addEvent(text, error=false) {
+  function addEvent(text, error=false, dedupe=true) {
+    const signature = `${error ? 'error' : 'info'}\u0000${text}`;
+    const existing = dedupe ? state.notices.get(signature) : null;
+    if (existing) { bumpRepeat(existing); return; }
     hideEmpty();
-    const item = document.createElement('div'); item.className = 'event' + (error ? ' error' : ''); item.textContent = text;
-    $('messages').append(item); item.scrollIntoView({ behavior:'smooth', block:'end' });
+    const item = document.createElement('div'); item.className = 'event' + (error ? ' error' : '');
+    const label = document.createElement('span'); label.textContent = text;
+    const repeat = document.createElement('span'); repeat.className = 'repeat'; item.append(label, repeat);
+    const entry = {row:item, repeat, repeats:0}; if (dedupe) state.notices.set(signature, entry);
+    $('messages').append(item); keepLiveActivityLast(); scrollToLatest();
   }
 
   function contentText(event) {
     if (typeof event.content === 'string') return event.content;
+    if (typeof event.text === 'string') return event.text;
+    if (typeof event.message?.content === 'string') return event.message.content;
+    if (Array.isArray(event.message?.content)) return contentText({content:event.message.content});
     if (!Array.isArray(event.content)) return '';
-    return event.content.filter(x => x && x.type === 'text' && x.text).map(x => x.text).join('\n');
+    return event.content.filter(x => x && typeof x.text === 'string').map(x => x.text).join('\n');
+  }
+
+  function deltaText(event) {
+    if (typeof event.delta === 'string') return event.delta;
+    if (typeof event.delta?.text === 'string') return event.delta.text;
+    if (typeof event.content_delta === 'string') return event.content_delta;
+    if (typeof event.content_delta?.text === 'string') return event.content_delta.text;
+    return contentText(event);
+  }
+
+  function statusLabel(status) {
+    return ({active:'已激活', queued:'排队中', pending:'等待中', running:'运行中', working:'运行中', processing:'处理中', in_progress:'运行中', idle:'空闲', completed:'已完成', succeeded:'已完成', failed:'失败', cancelled:'已取消', canceled:'已取消', interrupted:'已中断'})[status] || status;
+  }
+
+  function elapsedLabel() {
+    const seconds = state.runningSince ? Math.max(0, Math.floor((Date.now() - state.runningSince) / 1000)) : 0;
+    const hours = Math.floor(seconds / 3600), minutes = Math.floor((seconds % 3600) / 60), rest = seconds % 60;
+    return hours ? `${hours}:${String(minutes).padStart(2,'0')}:${String(rest).padStart(2,'0')}` : `${String(minutes).padStart(2,'0')}:${String(rest).padStart(2,'0')}`;
+  }
+
+  function renderSessionState() {
+    const label = state.taskRunning ? `Session 运行中 · ${elapsedLabel()}` : (state.sessionStatus ? `Session ${statusLabel(state.sessionStatus)}` : 'Session 未创建');
+    $('sessionState').textContent = label; $('sessionState').classList.toggle('running', state.taskRunning);
+  }
+
+  function renderRuntimeState() {
+    renderSessionState();
+    if (state.taskRunning) setLiveActivity(`Agent 正在运行 · ${elapsedLabel()}`);
+  }
+
+  function renderSendButton() {
+    const button = $('send'); button.disabled = state.submitting;
+    if (state.submitting) button.innerHTML = '<span class="send-spinner" aria-hidden="true"></span>';
+    else if (state.taskRunning) button.innerHTML = '<svg class="running-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/><circle cx="19" cy="5" r="3" fill="currentColor" stroke="none"/></svg>';
+    else button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4Z"/></svg>';
+    const label = state.submitting ? '正在提交' : (state.taskRunning ? 'Agent 运行中，继续发送' : '发送');
+    button.title = label; button.setAttribute('aria-label', label);
+  }
+
+  function setTaskRunning(running) {
+    if (running && !state.taskRunning) {
+      state.runningSince = Date.now();
+      if (state.runtimeTimer) clearInterval(state.runtimeTimer);
+      state.runtimeTimer = setInterval(renderRuntimeState, 1000);
+    } else if (!running && state.taskRunning) {
+      state.runningSince = 0;
+      if (state.runtimeTimer) clearInterval(state.runtimeTimer);
+      state.runtimeTimer = null;
+    }
+    state.taskRunning = running; renderSendButton(); renderRuntimeState();
+    if (!running && state.sessionStatus) setLiveActivity(`Session ${statusLabel(state.sessionStatus)}`, 'idle');
+  }
+
+  function applySessionStatus(rawStatus, announce=true) {
+    const status = String(rawStatus || '').trim().toLowerCase(); if (!status) return;
+    const previous = state.sessionStatus; if (status === previous) return;
+    state.sessionStatus = status;
+    if (['queued','pending','running','working','processing','in_progress'].includes(status)) setTaskRunning(true);
+    if (['idle','completed','succeeded','failed','cancelled','canceled','interrupted'].includes(status)) setTaskRunning(false);
+    renderSessionState();
+    if (!state.taskRunning) setLiveActivity(`Session ${statusLabel(status)}`, 'idle');
+  }
+
+  function payloadStatus(payload) {
+    return payload?.status || payload?.session?.status || payload?.data?.status || '';
   }
 
   function handleEvent(event) {
     if (!event || typeof event !== 'object') return;
-    const id = event.id || '';
+    const id = event.message_id || event.message?.id || event.id || '';
+    const type = String(event.type || '');
+    if (type.includes('agent.message') && (type.includes('delta') || event.delta !== undefined || event.content_delta !== undefined)) {
+      const chunk = deltaText(event); if (!chunk) return;
+      const messageId = event.message_id || event.message?.id || event.item_id || event.parent_id || 'agent-live-message';
+      const previous = state.partialMessages.get(messageId) || '';
+      const combined = event.snapshot === true ? chunk : previous + chunk;
+      state.partialMessages.set(messageId, combined); addMessage('agent', combined, messageId); return;
+    }
     const text = contentText(event);
-    if (event.type === 'agent.message' && text) addMessage('agent', text, id);
-    else if (event.type === 'user.message' && text) addMessage('user', text, id);
-    else if (event.type === 'session.status_idle' && event.stop_reason?.type === 'retries_exhausted') addEvent('Agent 执行失败：重试次数已耗尽', true);
-    else if (event.type?.includes('tool_use')) addEvent(`Agent 正在调用工具：${event.name || event.type}`);
-    else if (event.type?.includes('tool_result') && event.is_error) addEvent('Agent 工具调用失败', true);
+    const images = imageUrls(event, text);
+    const videos = videoUrls(event, text);
+    const choices = choiceOptions(event, text);
+    if (type === 'agent.message' && (text || images.length || videos.length || choices.length)) {
+      if (id) state.partialMessages.delete(id);
+      if (images.length || videos.length) collectArtifacts(event, text, images, videos);
+      const fallback = videos.length ? 'Agent 返回了视频' : (images.length ? 'Agent 返回了图片' : '请选择一个选项');
+      addMessage('agent', text || fallback, id, images, videos, choices);
+    }
+    else if (type === 'user.message' && text) addMessage('user', text, id);
+    else if (type.startsWith('session.status_')) {
+      const status = event.stop_reason?.type === 'retries_exhausted' ? 'failed' : event.type.slice('session.status_'.length);
+      applySessionStatus(status);
+      if (event.stop_reason?.type === 'retries_exhausted') addEvent('Agent 执行失败：重试次数已耗尽', true);
+    }
+    else if (type.includes('tool_use')) addEvent(`Agent 正在调用工具：${event.name || type}`);
+    else if (type.includes('tool_result') && event.is_error) addEvent('Agent 工具调用失败', true);
+  }
+
+  function dispatchSsePayload(payload, meta={}) {
+    if (Array.isArray(payload)) { payload.forEach(item => dispatchSsePayload(item, meta)); return; }
+    if (typeof payload === 'string' && String(meta.eventName || '').includes('agent.message')) {
+      handleEvent({type:meta.eventName, id:meta.id, delta:payload}); return;
+    }
+    if (!payload || typeof payload !== 'object') return;
+    if (Array.isArray(payload.events)) { payload.events.forEach(item => dispatchSsePayload(item, meta)); return; }
+    if (payload.event && typeof payload.event === 'object') { dispatchSsePayload(payload.event, meta); return; }
+    const eventName = typeof payload.event === 'string' ? payload.event : meta.eventName;
+    const concreteEventName = /^(?:agent\.message|user\.message|session\.status_|tool[._])/.test(eventName || '');
+    if (!payload.type && concreteEventName) {
+      const event = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? {...payload.data, ...payload} : {...payload};
+      if (!event.content && Array.isArray(payload.data)) event.content = payload.data;
+      event.type = eventName; if (!event.id && meta.id) event.id = meta.id;
+      state.lastSseAt = Date.now(); state.reconnectAttempt = 0; $('streamState').textContent = 'SSE 实时 · 刚刚'; handleEvent(event); return;
+    }
+    const wrapper = !payload.type || ['event','message','data'].includes(payload.type);
+    if (wrapper && Array.isArray(payload.data)) { payload.data.forEach(item => dispatchSsePayload(item, {...meta,eventName})); return; }
+    if (wrapper && payload.data && typeof payload.data === 'object') { dispatchSsePayload(payload.data, {...meta,eventName}); return; }
+    const event = !wrapper && payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+      ? {...payload.data, ...payload}
+      : {...payload};
+    if (!event.type && eventName && !['message','ping','heartbeat'].includes(eventName)) event.type = eventName;
+    if (!event.id && meta.id) event.id = meta.id;
+    if (!event.type) return;
+    state.lastSseAt = Date.now(); state.reconnectAttempt = 0; $('streamState').textContent = 'SSE 实时 · 刚刚';
+    handleEvent(event);
+  }
+
+  function consumeSseBlock(block) {
+    let eventName = 'message', id = ''; const dataLines = [];
+    block.split('\n').forEach(line => {
+      if (!line || line.startsWith(':')) return;
+      const separator = line.indexOf(':'), field = separator < 0 ? line : line.slice(0, separator);
+      let value = separator < 0 ? '' : line.slice(separator + 1); if (value.startsWith(' ')) value = value.slice(1);
+      if (field === 'data') dataLines.push(value);
+      else if (field === 'event') eventName = value || 'message';
+      else if (field === 'id') id = value;
+    });
+    const data = dataLines.join('\n'); if (!data || data === '[DONE]') return;
+    try { dispatchSsePayload(JSON.parse(data), {eventName,id}); }
+    catch (_) {
+      if (eventName.includes('agent.message')) dispatchSsePayload({type:eventName, id, content:[{type:'text',text:data}]}, {eventName,id});
+    }
   }
 
   async function consumeSse(body, signal) {
     const reader = body.getReader(), decoder = new TextDecoder(); let buffer = '';
-    try {
-      while (true) {
-        const { value, done } = await reader.read(); if (done) break;
-        buffer += decoder.decode(value, {stream:true}); buffer = buffer.replace(/\r\n/g, '\n');
-        let boundary;
-        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-          const block = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
-          const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
-          if (!data || data === '[DONE]') continue;
-          try { handleEvent(JSON.parse(data)); } catch (_) { /* Ignore non-JSON provider events. */ }
-        }
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) { buffer += decoder.decode(); break; }
+      buffer += decoder.decode(value, {stream:true}); buffer = buffer.replace(/\r\n?/g, '\n');
+      let boundary;
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2); consumeSseBlock(block);
       }
-    } finally {
-      if (!signal.aborted) { state.streamReady = false; $('streamState').textContent = 'SSE 已断开'; }
+      if (signal.aborted) break;
     }
+    if (buffer.trim()) consumeSseBlock(buffer);
+  }
+
+  function stopStream() {
+    if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = null; state.reconnectAttempt = 0;
+    state.controller?.abort(); state.controller = null; state.streamReady = false;
+  }
+
+  function scheduleStreamReconnect(sessionId) {
+    if (!sessionId || state.sessionId !== sessionId || state.reconnectTimer) return;
+    const delay = Math.min(15000, 1000 * (2 ** Math.min(state.reconnectAttempt, 4)));
+    state.reconnectAttempt += 1; $('streamState').textContent = `SSE ${Math.ceil(delay / 1000)} 秒后重连`;
+    state.reconnectTimer = setTimeout(() => {
+      state.reconnectTimer = null;
+      startStream().catch(() => scheduleStreamReconnect(sessionId));
+    }, delay);
   }
 
   async function startStream() {
     if (!state.sessionId || state.streamReady) return;
-    state.controller?.abort(); state.controller = new AbortController();
-    $('streamState').textContent = 'SSE 连接中…';
-    const response = await fetch(apiUrl(`/sessions/${encodeURIComponent(state.sessionId)}/events/stream`), {
-      headers:{'Authorization':`Bearer ${state.key}`, 'Accept':'text/event-stream'}, signal:state.controller.signal
-    });
-    if (!response.ok) {
-      let payload = {}; try { payload = await response.json(); } catch (_) {}
-      throw new Error(errorMessage(payload, `SSE HTTP ${response.status}`));
+    if (state.reconnectTimer) clearTimeout(state.reconnectTimer); state.reconnectTimer = null;
+    state.controller?.abort(); const controller = new AbortController(); state.controller = controller;
+    const sessionId = state.sessionId; $('streamState').textContent = 'SSE 连接中…';
+    try {
+      const response = await fetch(apiUrl(`/sessions/${encodeURIComponent(sessionId)}/events/stream`), {
+        headers:{'Authorization':`Bearer ${state.key}`, 'Accept':'text/event-stream'}, signal:controller.signal
+      });
+      if (!response.ok) {
+        let payload = {}; try { payload = await response.json(); } catch (_) {}
+        const error = new Error(errorMessage(payload, `SSE HTTP ${response.status}`)); error.status = response.status; throw error;
+      }
+      if (!response.body) throw new Error('浏览器未提供 SSE 响应流');
+      state.streamReady = true; state.reconnectAttempt = 0; $('streamState').textContent = 'SSE 已连接';
+      void consumeSse(response.body, controller.signal).catch(error => {
+        if (error.name !== 'AbortError') setLiveActivity(`实时连接中断，正在重连：${error.message}`, 'idle');
+      }).finally(() => {
+        if (state.controller !== controller) return;
+        state.streamReady = false;
+        if (!controller.signal.aborted && state.sessionId === sessionId) scheduleStreamReconnect(sessionId);
+      });
+    } catch (error) {
+      if (error.name !== 'AbortError' && state.sessionId === sessionId) scheduleStreamReconnect(sessionId);
+      throw error;
     }
-    state.streamReady = true; $('streamState').textContent = 'SSE 已连接';
-    void consumeSse(response.body, state.controller.signal).catch(error => {
-      if (error.name !== 'AbortError') addEvent(`实时连接异常：${error.message}`, true);
+  }
+
+  function stopStatusPolling() {
+    if (state.pollTimer) clearTimeout(state.pollTimer);
+    state.pollTimer = null; state.pollErrorShown = false;
+  }
+
+  function startStatusPolling() {
+    stopStatusPolling();
+    const sessionId = state.sessionId;
+    const tick = async () => {
+      if (!sessionId || state.sessionId !== sessionId) return;
+      const wasRunning = state.taskRunning;
+      if (state.statusEndpointAvailable) {
+        try {
+          const session = await request(`/sessions/${encodeURIComponent(sessionId)}`);
+          applySessionStatus(payloadStatus(session)); state.pollErrorShown = false;
+        } catch (error) {
+          if ([404,405].includes(error.status)) state.statusEndpointAvailable = false;
+          else {
+            if (!state.pollErrorShown) setLiveActivity(`状态同步暂时不可用：${error.message}`, 'idle');
+            state.pollErrorShown = true;
+          }
+        }
+      }
+      if (wasRunning || state.taskRunning) {
+        try { await loadHistory(true); }
+        catch (error) { if (!state.pollErrorShown) setLiveActivity(`消息同步暂时不可用：${error.message}`, 'idle'); state.pollErrorShown = true; }
+      }
+      if (state.sessionId === sessionId) state.pollTimer = setTimeout(tick, 5000);
+    };
+    void tick();
+  }
+
+  function resetSessionPresentation() {
+    state.sessionStatus = ''; setTaskRunning(false); state.autoFollow = true;
+    state.eventRows.clear(); state.contentRows.clear(); state.notices.clear(); state.artifacts.clear(); state.partialMessages.clear(); state.lastSseAt = 0;
+    $('messages').replaceChildren(); state.liveActivity = null; renderArtifacts(); renderSessionState();
+  }
+
+  function renderSessions() {
+    const container = $('sessionList'); container.replaceChildren();
+    if (!state.sessions.length) {
+      const empty = document.createElement('div'); empty.className = 'muted'; empty.textContent = '暂无历史会话'; container.append(empty); return;
+    }
+    state.sessions.forEach(session => {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'session-item' + (session.id === state.sessionId ? ' active' : '');
+      const title = document.createElement('strong'); title.textContent = session.title || '未命名 Session';
+      const meta = document.createElement('small');
+      const created = session.created_at ? new Date(session.created_at).toLocaleString() : '';
+      meta.textContent = [session.provider, created].filter(Boolean).join(' · ');
+      button.append(title, meta); button.onclick = () => openSession(session); container.append(button);
     });
   }
 
+  function sessionCacheKey() {
+    return `kmagentprx.sessions.${state.baseUrl}.${state.key.slice(0, 12)}`;
+  }
+
+  function cachedSessions() {
+    try { return JSON.parse(readStorage('sessionStorage', sessionCacheKey()) || '[]'); } catch (_) { return []; }
+  }
+
+  function rememberSession(session) {
+    const sessions = [session, ...cachedSessions().filter(item => item.id !== session.id)].slice(0, 50);
+    writeStorage('sessionStorage', sessionCacheKey(), JSON.stringify(sessions));
+  }
+
+  async function loadSessions() {
+    if (!state.key) { $('sessionList').innerHTML = '<div class="muted">配置 Key 后加载</div>'; return; }
+    const local = cachedSessions();
+    try {
+      const payload = await request('/sessions?limit=50');
+      const merged = [...(payload.data || []), ...local];
+      state.sessions = [...new Map(merged.map(item => [item.id, item])).values()].slice(0, 50);
+      writeStorage('sessionStorage', sessionCacheKey(), JSON.stringify(state.sessions));
+    } catch (error) {
+      if (![404,405].includes(error.status)) throw error;
+      state.sessions = local;
+    }
+    renderSessions();
+  }
+
+  async function openSession(session) {
+    if (!session?.id || session.id === state.sessionId) return;
+    stopStream(); stopStatusPolling(); resetSessionPresentation();
+    state.statusEndpointAvailable = true;
+    state.sessionId = session.id; $('sessionId').textContent = session.id;
+    $('sessionTitle').value = session.title || 'Knowledge Video'; $('chatTitle').textContent = session.title || 'Knowledge Video';
+    addEvent(`已打开历史 Session · ${session.id.slice(0, 12)}…`); renderSessions();
+    try {
+      const detail = await request(`/sessions/${encodeURIComponent(session.id)}`); applySessionStatus(payloadStatus(detail), false);
+    } catch (error) {
+      if ([404,405].includes(error.status)) state.statusEndpointAvailable = false;
+      else setLiveActivity(`状态读取暂时不可用：${error.message}`, 'idle');
+    }
+    await loadHistory(true); scrollToLatest(true); startStatusPolling();
+    try { await startStream(); } catch (error) { addEvent(`SSE 连接失败，将继续轮询：${error.message}`, true); }
+    setStatus('历史 Session 已打开', 'ok');
+  }
+
   async function createSession() {
-    state.controller?.abort(); state.streamReady = false; state.seen.clear();
-    const title = $('sessionTitle').value.trim() || 'Cloud Agent 对话';
+    stopStream(); stopStatusPolling();
+    resetSessionPresentation(); state.statusEndpointAvailable = true;
+    const title = $('sessionTitle').value.trim() || 'Knowledge Video';
     const headers = {}, provider = $('provider').value.trim();
     if (provider) headers['X-Agent-Provider'] = provider;
     setStatus('创建 Session…');
     const session = await request('/sessions', { method:'POST', headers, body:JSON.stringify({scene:'knowledge-video', title}) });
     state.sessionId = session.id; $('sessionId').textContent = session.id; $('chatTitle').textContent = title;
-    $('messages').innerHTML = ''; addEvent(`Session 已创建 · ${session.id.slice(0, 12)}…`);
-    await startStream(); setStatus('已连接', 'ok'); return session.id;
+    rememberSession({id:session.id, title, provider:provider || 'default', created_at:new Date().toISOString()});
+    addEvent(`Session 已创建 · ${session.id.slice(0, 12)}…`);
+    applySessionStatus(payloadStatus(session), false);
+    await startStream(); startStatusPolling();
+    loadSessions().catch(error => addEvent(`历史会话加载失败：${error.message}`, true));
+    setStatus('已连接', 'ok'); return session.id;
   }
 
-  async function loadHistory() {
+  async function loadHistory(silent=false) {
     if (!state.sessionId) throw new Error('请先创建 Session');
-    const payload = await request(`/sessions/${encodeURIComponent(state.sessionId)}/events?order=asc&limit=100`);
-    const events = payload.data || payload.events || [];
-    events.forEach(handleEvent); addEvent(`历史消息已刷新，共 ${events.length} 条`);
+    const sessionId = state.sessionId; if (state.historyLoading === sessionId) return;
+    state.historyLoading = sessionId;
+    try {
+      const payload = await request(`/sessions/${encodeURIComponent(sessionId)}/events?types=user.message&types=agent.message&types=session.status_idle&order=desc&limit=50`);
+      if (state.sessionId !== sessionId) return;
+      const events = (payload.data || payload.events || []).slice().sort((a,b) => String(a.processed_at || '').localeCompare(String(b.processed_at || '')));
+      events.forEach(handleEvent); if (!silent) addEvent(`历史消息已刷新，共 ${events.length} 条`);
+    } finally { if (state.historyLoading === sessionId) state.historyLoading = ''; }
   }
 
   async function send() {
+    if (state.submitting) return;
     const text = $('prompt').value.trim(); if (!text) return;
-    $('send').disabled = true;
+    const materialType = $('materialType').value;
+    const materialUrl = $('materialUrl').value.trim();
+    if (materialUrl && !/^https:\/\//i.test(materialUrl)) { addEvent('素材地址必须是 HTTPS URL', true); return; }
+    if (materialUrl && !materialType) { addEvent('请选择素材类型', true); return; }
+    state.submitting = true; renderSendButton();
     try {
       if (!state.sessionId) await createSession();
       if (!state.streamReady) await startStream();
       const clientId = `client-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`;
-      addMessage('user', text, `local-${clientId}`); $('prompt').value = ''; resizePrompt();
+      const content = [{type:'text', text}];
+      if (materialUrl) content.push({type:materialType, source:{type:'url', url:materialUrl}});
+      addMessage('user', materialUrl ? `${text}\n素材：${materialUrl}` : text, `local-${clientId}`); $('prompt').value = ''; resizePrompt();
       await request(`/sessions/${encodeURIComponent(state.sessionId)}/events`, {
-        method:'POST', body:JSON.stringify({events:[{id:clientId, type:'user.message', content:[{type:'text', text}]}]})
+        method:'POST', body:JSON.stringify({events:[{id:clientId, type:'user.message', content}]})
       });
+      $('materialUrl').value = ''; $('materialType').value = '';
+      applySessionStatus('running'); setTaskRunning(true);
       setStatus('Agent 执行中', 'ok');
     } catch (error) { addEvent(error.message, true); setStatus('请求失败', 'bad'); }
-    finally { $('send').disabled = false; $('prompt').focus(); }
+    finally { state.submitting = false; renderSendButton(); $('prompt').focus(); }
   }
 
   function resizePrompt() { const el=$('prompt'); el.style.height='auto'; el.style.height=Math.min(el.scrollHeight,180)+'px'; }
@@ -274,15 +842,29 @@
     state.key = $('apiKey').value.trim(); writeStorage('sessionStorage', 'kmagentprx.key', state.key);
     state.baseUrl = $('apiBase').value.trim().replace(/\/+$/, '') || sameOriginBase;
     writeStorage('localStorage', 'kmagentprx.baseUrl', state.baseUrl);
+    state.statusEndpointAvailable = true;
     setStatus(state.key ? 'Key 已应用' : '等待配置 Key', state.key ? 'ok' : '');
+    loadSessions().catch(error => addEvent(`历史会话加载失败：${error.message}`, true));
   };
   $('newSession').onclick = () => createSession().catch(e => { addEvent(e.message,true); setStatus('创建失败','bad'); });
   $('loadHistory').onclick = () => loadHistory().catch(e => addEvent(e.message,true));
+  $('refreshSessions').onclick = () => loadSessions().catch(e => addEvent(`历史会话加载失败：${e.message}`,true));
+  $('jumpLatest').onclick = () => scrollToLatest(true);
+  $('messages').addEventListener('scroll', () => {
+    const messages = $('messages'), atBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 56;
+    state.autoFollow = atBottom; $('jumpLatest').classList.toggle('visible', !atBottom);
+  });
   $('send').onclick = send;
   $('prompt').addEventListener('input', resizePrompt);
   $('prompt').addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } });
-  window.addEventListener('beforeunload', () => state.controller?.abort());
-  if (state.key) setStatus('Key 已加载', 'ok');
+  window.addEventListener('beforeunload', () => {
+    stopStream(); stopStatusPolling(); if (state.runtimeTimer) clearInterval(state.runtimeTimer);
+  });
+  renderSendButton(); renderSessionState(); renderArtifacts();
+  if (state.key) {
+    setStatus('Key 已加载', 'ok');
+    loadSessions().catch(error => addEvent(`历史会话加载失败：${error.message}`, true));
+  }
 })();
 </script>
 </body>

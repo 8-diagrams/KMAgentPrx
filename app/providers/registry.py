@@ -47,12 +47,16 @@ def _load_factory(path: str) -> Callable[[Settings], AgentProvider]:
 
 def load_provider_registry(settings: Settings) -> ProviderRegistry:
     registry = ProviderRegistry(settings.default_agent_provider)
-    registry.register(VolcengineProvider(
+    modelark = VolcengineProvider(
         settings.volcengine_base_url,
         settings.volcengine_api_key,
         settings.proxy_timeout_seconds,
         settings.task_default_cost,
-    ))
+    )
+    # byteplus is the international name; volcengine remains as a legacy alias
+    # so existing sessions and China-region deployments continue to resolve.
+    registry.register(modelark, "byteplus")
+    registry.register(modelark, "volcengine")
     for spec in settings.agent_provider_adapters:
         name, separator, factory_path = spec.partition("=")
         if not separator: raise ValueError(f"Provider adapter {spec!r} must use name=module:factory syntax")

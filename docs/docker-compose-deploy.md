@@ -40,11 +40,14 @@ chmod 600 .env
 编辑 `.env`，至少修改：
 
 ```dotenv
-VOLCENGINE_API_KEY=真实的服务端Key
+BYTEPLUS_BASE_URL=https://ark.ap-southeast.bytepluses.com/api/v3
+BYTEPLUS_API_KEY=真实的BytePlus ModelArk Key
 ADMIN_TOKEN=高强度随机Token
 KMA_BIND_ADDRESS=127.0.0.1
 KMA_HOST_PORT=8000
 ```
+
+Knowledge Video 是 BytePlus allowlist 能力，示例端点是 `ap-southeast`；如果 account team 为项目分配了其他区域端点，应以分配结果为准。
 
 `.env` 只在云主机生成。打包脚本和 Docker build context 都明确排除 `.env`、`.env.*`，只允许 `.env.example`。
 

@@ -23,6 +23,7 @@ class ApiTest(unittest.TestCase):
             default_cost = 0.0
             stream_closed = False
             async def create_session(self, body): return ProviderResponse(200, {"id": "upstream-session", "status": "active"}, resource_id="upstream-session")
+            async def get_session(self, session_id): return ProviderResponse(200, {"id": session_id, "status": "running", "title": "demo"}, resource_id=session_id)
             async def submit_events(self, session_id, body): return ProviderResponse(200, {"data": [{"id": "upstream-event", "type": "user.message", "content": None}]}, resource_id="upstream-event")
             async def list_events(self, session_id, params): return ProviderResponse(200, {"session_id": "upstream-session", "events": []})
             async def stream_events(self, session_id, params):
@@ -54,6 +55,15 @@ class ApiTest(unittest.TestCase):
         self.assertNotEqual(session_id, "upstream-session")
         self.assertEqual(self.storage.get_session(session_id).provider, "fake")
 
+        sessions = self.client.get("/sessions", headers=self.auth)
+        self.assertEqual(sessions.status_code, 200)
+        self.assertEqual(sessions.json()["data"][0]["id"], session_id)
+
+        detail = self.client.get(f"/sessions/{session_id}", headers=self.auth)
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["id"], session_id)
+        self.assertEqual(detail.json()["status"], "running")
+
         event = self.client.post(f"/sessions/{session_id}/events", headers=self.auth, json={"type": "user.message", "content": "hello"})
         self.assertEqual(event.status_code, 200)
         self.assertEqual(event.json()["data"][0]["id"], "upstream-event")
@@ -64,6 +74,7 @@ class ApiTest(unittest.TestCase):
         shared = self.client.post(f"/sessions/{session_id}/share", headers=self.auth, json={"permission": "view"})
         self.assertEqual(shared.status_code, 200)
         share_auth = {"Authorization": f"Bearer {shared.json()['token']}"}
+        self.assertEqual(self.client.get(f"/sessions/{session_id}", headers=share_auth).status_code, 200)
         self.assertEqual(self.client.get(f"/sessions/{session_id}/events", headers=share_auth).status_code, 200)
         self.assertEqual(self.client.post(f"/sessions/{session_id}/events", headers=share_auth, json={"type": "user.message"}).status_code, 403)
 
@@ -86,9 +97,25 @@ class ApiTest(unittest.TestCase):
     def test_browser_client_is_served(self):
         response = self.client.get("/client")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Cloud Agent Client", response.text)
+        self.assertIn("BytePlus Knowledge Video Client", response.text)
         self.assertIn("系统 API Key", response.text)
         self.assertIn("API Base URL", response.text)
+        self.assertIn("Agent 运行中，继续发送", response.text)
+        self.assertIn("setTimeout(tick, 5000)", response.text)
+        self.assertIn("jumpLatest", response.text)
+        self.assertIn("live-activity", response.text)
+        self.assertNotIn("Session 状态更新：", response.text)
+        self.assertIn("dispatchSsePayload", response.text)
+        self.assertIn("agent.message", response.text)
+        self.assertIn("scheduleStreamReconnect", response.text)
+        self.assertIn("choice-list", response.text)
+        self.assertIn("artifacts-panel", response.text)
+        self.assertIn("历史会话", response.text)
+        self.assertIn("image-gallery", response.text)
+        self.assertIn("Agent 返回了图片", response.text)
+        self.assertIn("video-gallery", response.text)
+        self.assertIn("Agent 返回了视频", response.text)
+        self.assertIn("打开视频", response.text)
         self.assertEqual(self.client.get("/client.html").status_code, 200)
 
         root = self.client.get("/", follow_redirects=False)

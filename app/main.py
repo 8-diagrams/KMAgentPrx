@@ -158,8 +158,8 @@ def event_status(payload: Any) -> str | None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if "volcengine" in providers.names and not settings.volcengine_api_key:
-        logger.warning("VOLCENGINE_API_KEY is empty; upstream calls will fail until configured")
+    if ({"byteplus", "volcengine"} & set(providers.names)) and not settings.volcengine_api_key:
+        logger.warning("BYTEPLUS_API_KEY (or legacy VOLCENGINE_API_KEY) is empty; ModelArk calls will fail")
     logger.info("Loaded agent providers: %s (default=%s)", ", ".join(providers.names), providers.default_name)
     for index, raw in enumerate(settings.downstream_api_keys, start=1):
         storage.ensure_api_key(f"env-key-{index}", key_digest(raw), raw[:8])
@@ -211,6 +211,21 @@ async def create_session(body: dict[str, Any], api_key: ApiKey = Depends(downstr
     session = storage.create_session(provider_session_id, api_key.id, body.get("title"), provider_name)
     public = replace_session_id(response.payload, session.id, provider_session_id)
     return JSONResponse(public, status_code=response.status_code, headers={**response.headers, "X-Agent-Provider": provider_name})
+
+
+@app.get("/sessions")
+async def list_sessions(limit: int = 50, api_key: ApiKey = Depends(downstream_key)):
+    return {"data": [public_session(session) for session in storage.list_sessions(api_key.id, limit)]}
+
+
+@app.get("/sessions/{session_id}")
+async def get_session(session_id: str, request: Request, authorization: str | None = Header(default=None)):
+    session, _, _ = share_or_key(session_id, request.query_params.get("share_token"), authorization)
+    provider = provider_for_session(session)
+    response = await provider.get_session(session.provider_session_id)
+    ensure_provider_success(response.status_code, response.payload, response.headers)
+    public = replace_session_id(response.payload, session.id, session.provider_session_id)
+    return JSONResponse(public, status_code=response.status_code, headers={**response.headers, "X-Agent-Provider": session.provider})
 
 
 @app.post("/sessions/{session_id}/events")
