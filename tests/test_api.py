@@ -22,7 +22,7 @@ class ApiTest(unittest.TestCase):
             name = "fake"
             default_cost = 0.0
             stream_closed = False
-            async def create_session(self, body): return ProviderResponse(200, {"id": "upstream-session", "status": "active"}, resource_id="upstream-session")
+            async def create_session(self, body): return ProviderResponse(200, {"id": "upstream-session", "status": "active"}, {"X-Request-Id": "upstream-create-request"}, resource_id="upstream-session")
             async def get_session(self, session_id): return ProviderResponse(200, {"id": session_id, "status": "running", "title": "demo"}, resource_id=session_id)
             async def submit_events(self, session_id, body): return ProviderResponse(200, {"data": [{"id": "upstream-event", "type": "user.message", "content": None}]}, resource_id="upstream-event")
             async def list_events(self, session_id, params): return ProviderResponse(200, {"session_id": "upstream-session", "events": []})
@@ -51,6 +51,8 @@ class ApiTest(unittest.TestCase):
     def test_session_event_share_admin_flow(self):
         created = self.client.post("/sessions", headers=self.auth, json={"title": "demo"})
         self.assertEqual(created.status_code, 200)
+        self.assertTrue(created.headers["x-request-id"])
+        self.assertEqual(created.headers["x-upstream-request-id"], "upstream-create-request")
         session_id = created.json()["id"]
         self.assertNotEqual(session_id, "upstream-session")
         self.assertEqual(self.storage.get_session(session_id).provider, "fake")

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
+from loguru import logger
 
 from .base import ProviderError, ProviderResponse, ProviderStream
 
@@ -33,6 +35,17 @@ def _extract_id(payload: Any) -> str | None:
     return None
 
 
+def _request_context(method: str, path: str) -> tuple[str, str | None]:
+    parts = path.strip("/").split("/")
+    session_id = parts[1] if len(parts) > 1 and parts[0] == "sessions" else None
+    if path == "/sessions" and method == "POST": operation = "create_session"
+    elif len(parts) == 2 and parts[0] == "sessions": operation = "get_session" if method == "GET" else "delete_session"
+    elif len(parts) >= 3 and parts[2] == "events": operation = {"GET":"list_events", "POST":"submit_events"}.get(method, "stream_events")
+    else: operation = "modelark_request"
+    if path.endswith("/stream"): operation = "stream_events"
+    return operation, session_id
+
+
 class VolcengineProvider:
     name = "volcengine"
 
@@ -47,13 +60,23 @@ class VolcengineProvider:
         return {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"}
 
     async def _request(self, method: str, path: str, *, body: Any = None, params: Any = None) -> ProviderResponse:
+        started = time.perf_counter(); operation, upstream_session_id = _request_context(method, path)
+        log = logger.bind(provider="modelark", operation=operation, upstream_session_id=upstream_session_id)
         try:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout) as client:
                 response = await client.request(method, path, json=body, params=params, headers=self.headers)
         except httpx.HTTPError as exc:
+            log.bind(duration_ms=round((time.perf_counter() - started) * 1000, 2), error_type=type(exc).__name__).warning("upstream_request_error")
             raise ProviderError(502, {"error": {"code": "ProviderUnavailable", "message": "ModelArk provider unavailable", "retryable": True}}) from exc
         payload = _payload(response)
-        return ProviderResponse(response.status_code, payload, _request_headers(response), resource_id=_extract_id(payload))
+        resource_id = _extract_id(payload); upstream_request_id = response.headers.get("x-request-id")
+        log.bind(
+            status_code=response.status_code,
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            upstream_request_id=upstream_request_id,
+            upstream_resource_id=resource_id,
+        ).info("upstream_request_completed")
+        return ProviderResponse(response.status_code, payload, _request_headers(response), resource_id=resource_id)
 
     async def create_session(self, body: dict[str, Any]) -> ProviderResponse:
         return await self._request("POST", "/sessions", body=body)
@@ -68,6 +91,8 @@ class VolcengineProvider:
         return await self._request("GET", f"/sessions/{provider_session_id}/events", params=params)
 
     async def stream_events(self, provider_session_id: str, params: list[tuple[str, str]]) -> ProviderStream:
+        started = time.perf_counter()
+        log = logger.bind(provider="modelark", operation="stream_events", upstream_session_id=provider_session_id)
         client = httpx.AsyncClient(base_url=self.base_url, timeout=None)
         request = client.build_request(
             "GET",
@@ -79,6 +104,7 @@ class VolcengineProvider:
             response = await client.send(request, stream=True)
         except httpx.HTTPError as exc:
             await client.aclose()
+            log.bind(duration_ms=round((time.perf_counter() - started) * 1000, 2), error_type=type(exc).__name__).warning("upstream_stream_error")
             raise ProviderError(502, {"error": {"code": "ProviderUnavailable", "message": "ModelArk stream unavailable", "retryable": True}}) from exc
         if response.is_error:
             await response.aread()
@@ -86,11 +112,16 @@ class VolcengineProvider:
             headers = _request_headers(response)
             await response.aclose()
             await client.aclose()
+            log.bind(status_code=response.status_code, upstream_request_id=response.headers.get("x-request-id")).warning("upstream_stream_rejected")
             raise ProviderError(response.status_code, payload, headers)
+
+        upstream_request_id = response.headers.get("x-request-id")
+        log.bind(status_code=response.status_code, upstream_request_id=upstream_request_id).info("upstream_stream_opened")
 
         async def close() -> None:
             await response.aclose()
             await client.aclose()
+            log.bind(duration_ms=round((time.perf_counter() - started) * 1000, 2), upstream_request_id=upstream_request_id).info("upstream_stream_closed")
 
         return ProviderStream(response.aiter_raw(), close, response.status_code, _request_headers(response))
 

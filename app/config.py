@@ -17,6 +17,9 @@ class Settings:
     default_agent_provider: str = "byteplus"
     agent_provider_adapters: tuple[str, ...] = ()
     cors_allowed_origins: tuple[str, ...] = ()
+    log_dir: str = "./data/logs"
+    log_level: str = "INFO"
+    log_rotation: str = "100 MB"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -36,5 +39,8 @@ class Settings:
             default_agent_provider=os.getenv("DEFAULT_AGENT_PROVIDER", "byteplus"),
             agent_provider_adapters=tuple(item.strip() for item in raw_adapters.split(",") if item.strip()),
             cors_allowed_origins=tuple(item.strip() for item in raw_origins.split(",") if item.strip()),
+            log_dir=os.getenv("LOG_DIR", "./data/logs"),
+            log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
+            log_rotation=os.getenv("LOG_ROTATION", "100 MB"),
         )
 

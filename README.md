@@ -53,6 +53,39 @@ curl -sS -X POST http://127.0.0.1:8000/admin/api/keys \
 
 响应中的 `key` 只显示这一次。服务数据库只保存 SHA-256 哈希和前缀，不保存下游 Key 明文。浏览器打开 `http://127.0.0.1:8000/admin` 后输入 `ADMIN_TOKEN` 登录；Token 通过 POST 提交，登录后使用 HttpOnly Cookie 调用管理接口。
 
+## 持久化调用日志
+
+服务使用 Loguru 输出控制台日志，并把结构化 JSONL 审计日志写入 `LOG_DIR`。Docker 默认路径是 `/app/data/logs/agent-proxy.jsonl`，位于 `agent-data` 命名卷中。日志按 `LOG_ROTATION` 轮转并压缩，且不会自动删除历史文件。
+
+日志保留代理 request ID、上游 request ID、代理/上游 Session ID、Provider、任务 ID、HTTP 状态和耗时，不记录 Authorization、API Key、请求正文、消息正文或带签名的 URL。`X-Request-Id` 是代理请求 ID，`X-Upstream-Request-Id` 是云厂商返回的请求 ID。
+
+```bash
+docker compose exec agent-proxy ls -lh /app/data/logs
+docker compose exec agent-proxy tail -n 50 /app/data/logs/agent-proxy.jsonl
+```
+
+日志不会自动删除，因此会持续占用磁盘空间，应监控 Docker 卷容量。不要执行 `docker compose down -v`，否则日志和 SQLite 数据会一起被删除。
+
+## 导出 SQLite Session
+
+内置只读工具默认导出 Session 元数据、任务汇总和费用，不导出 API Key、请求正文或响应正文：
+
+```bash
+# JSONL，输出到当前主机
+docker compose exec -T agent-proxy \
+  python -m app.tools.export_sessions --include-tasks > sessions.jsonl
+
+# CSV
+docker compose exec -T agent-proxy \
+  python -m app.tools.export_sessions --format csv > sessions.csv
+
+# 指定 Session 或时间范围
+docker compose exec -T agent-proxy python -m app.tools.export_sessions \
+  --session-id '<proxy-session-id>' \
+  --since '2026-12-01T00:00:00+00:00' \
+  --format json
+```
+
 ## 示例请求
 
 ```bash
@@ -89,7 +122,7 @@ curl -N 'http://127.0.0.1:8000/sessions/<proxy-session-id>/events/stream?share_t
 
 ```bash
 pytest -q
-python3 -m py_compile app/*.py
+python3 -m py_compile app/*.py app/providers/*.py app/tools/*.py
 ```
 
 服务不会把任何 provider 的密钥写入响应、日志或数据库。国际版优先读取 `BYTEPLUS_BASE_URL` / `BYTEPLUS_API_KEY`；旧的 `VOLCENGINE_BASE_URL` / `VOLCENGINE_API_KEY` 仍可使用。

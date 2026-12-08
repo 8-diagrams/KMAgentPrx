@@ -13,6 +13,8 @@ class SettingsTest(unittest.TestCase):
 
         self.assertEqual(settings.default_agent_provider, "byteplus")
         self.assertEqual(settings.volcengine_base_url, "https://ark.ap-southeast.bytepluses.com/api/v3")
+        self.assertEqual(settings.log_dir, "./data/logs")
+        self.assertEqual(settings.log_rotation, "100 MB")
 
     def test_byteplus_variables_take_precedence(self):
         environment = {

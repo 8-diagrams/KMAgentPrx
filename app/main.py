@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import secrets
+import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -12,14 +13,13 @@ from typing import Any, AsyncIterator
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from loguru import logger
 
 from .config import Settings
+from .logging_config import configure_logging
 from .models import ApiKey, Session, ShareToken, Task
 from .providers import AgentProvider, ProviderError, ProviderRegistry, load_provider_registry
 from .storage import Storage, create_storage, iso, now
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-logger = logging.getLogger("agent-proxy")
 
 settings = Settings.from_env()
 storage: Storage = create_storage(settings.database_url)
@@ -29,6 +29,17 @@ client_html = Path(__file__).parent / "static" / "client.html"
 
 def key_digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def request_id(value: str | None) -> str:
+    if value and len(value) <= 128 and all(character.isalnum() or character in "._:-" for character in value):
+        return value
+    return str(uuid.uuid4())
+
+
+def path_session_id(path: str) -> str | None:
+    parts = path.strip("/").split("/")
+    return parts[1] if len(parts) > 1 and parts[0] == "sessions" else None
 
 
 def public_task(t: Task) -> dict[str, Any]:
@@ -102,7 +113,7 @@ def provider_for_session(session: Session) -> AgentProvider:
     try:
         return providers.get(session.provider)
     except KeyError as exc:
-        logger.error("Provider %s required by session %s is not loaded", session.provider, session.id)
+        logger.bind(provider=session.provider, session_id=session.id).error("provider_not_loaded")
         raise HTTPException(503, f"Provider {session.provider!r} is not available") from exc
 
 
@@ -158,15 +169,48 @@ def event_status(payload: Any) -> str | None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    log_file = configure_logging(settings)
     if ({"byteplus", "volcengine"} & set(providers.names)) and not settings.volcengine_api_key:
         logger.warning("BYTEPLUS_API_KEY (or legacy VOLCENGINE_API_KEY) is empty; ModelArk calls will fail")
-    logger.info("Loaded agent providers: %s (default=%s)", ", ".join(providers.names), providers.default_name)
+    logger.bind(providers=providers.names, default_provider=providers.default_name, log_file=str(log_file)).info("service_started")
     for index, raw in enumerate(settings.downstream_api_keys, start=1):
         storage.ensure_api_key(f"env-key-{index}", key_digest(raw), raw[:8])
-    yield
+    try:
+        yield
+    finally:
+        logger.info("service_stopped")
+        await logger.complete()
 
 
 app = FastAPI(title="Cloud Agent Protocol Adapter", version="0.2.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def audit_http_request(request: Request, call_next):
+    proxy_request_id = request_id(request.headers.get("x-request-id"))
+    session_id = path_session_id(request.url.path)
+    with logger.contextualize(request_id=proxy_request_id, session_id=session_id):
+        started = time.perf_counter()
+        log = logger.bind(method=request.method, path=request.url.path)
+        level = "DEBUG" if request.url.path in {"/health", "/", "/client", "/client/", "/client.html"} else "INFO"
+        log.log(level, "http_request_started")
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            log.bind(duration_ms=round((time.perf_counter() - started) * 1000, 2), error_type=type(exc).__name__).exception("http_request_failed")
+            raise
+        upstream_request_id = response.headers.get("x-request-id")
+        if upstream_request_id and upstream_request_id != proxy_request_id:
+            response.headers["X-Upstream-Request-Id"] = upstream_request_id
+        response.headers["X-Request-Id"] = proxy_request_id
+        log.bind(
+            status_code=response.status_code,
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            upstream_request_id=upstream_request_id,
+        ).log(level, "http_request_completed")
+        return response
+
+
 if settings.cors_allowed_origins:
     app.add_middleware(
         CORSMiddleware,
@@ -174,13 +218,13 @@ if settings.cors_allowed_origins:
         allow_credentials=False,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Agent-Provider"],
-        expose_headers=["X-Agent-Provider", "X-Request-Id"],
+        expose_headers=["X-Agent-Provider", "X-Request-Id", "X-Upstream-Request-Id"],
     )
 
 
 @app.exception_handler(ProviderError)
 async def handle_provider_error(_: Request, exc: ProviderError):
-    logger.warning("Provider request failed with status %s", exc.status_code)
+    logger.bind(status_code=exc.status_code, upstream_request_id=exc.headers.get("X-Request-Id")).warning("provider_request_failed")
     return JSONResponse(exc.payload, status_code=exc.status_code, headers=exc.headers)
 
 
@@ -209,6 +253,12 @@ async def create_session(body: dict[str, Any], api_key: ApiKey = Depends(downstr
     provider_session_id = response.resource_id or extract_id(response.payload)
     if not provider_session_id: raise HTTPException(502, "Provider response did not contain a session id")
     session = storage.create_session(provider_session_id, api_key.id, body.get("title"), provider_name)
+    logger.bind(
+        session_id=session.id,
+        upstream_session_id=provider_session_id,
+        provider=provider_name,
+        upstream_request_id=response.headers.get("X-Request-Id"),
+    ).info("session_created")
     public = replace_session_id(response.payload, session.id, provider_session_id)
     return JSONResponse(public, status_code=response.status_code, headers={**response.headers, "X-Agent-Provider": provider_name})
 
@@ -247,6 +297,15 @@ async def create_event(session_id: str, body: dict[str, Any], request: Request, 
     if adapted_status: values["status"] = adapted_status
     if adapted_status in {"succeeded", "failed", "interrupted"}: values["finished_at"] = now()
     storage.update_task(task.id, **values)
+    logger.bind(
+        session_id=session.id,
+        upstream_session_id=session.provider_session_id,
+        task_id=task.id,
+        upstream_event_id=upstream_event_id,
+        provider=session.provider,
+        task_status=adapted_status or "running",
+        upstream_request_id=response.headers.get("X-Request-Id"),
+    ).info("session_event_submitted")
     return JSONResponse(replace_session_id(response.payload, session.id, session.provider_session_id), status_code=response.status_code, headers={**response.headers, "X-Agent-Provider": session.provider})
 
 
@@ -304,6 +363,7 @@ async def share(session_id: str, body: dict[str, Any] | None = None, api_key: Ap
     expires_at = now() + timedelta(seconds=int(expires)) if expires else None
     raw = "sh_" + secrets.token_urlsafe(32)
     storage.create_share(session.id, key_digest(raw), permission, expires_at)
+    logger.bind(session_id=session.id, permission=permission, expires_at=iso(expires_at)).info("session_share_created")
     return {"token": raw, "permission": permission, "expires_at": iso(expires_at), "session_id": session.id}
 
 
@@ -343,6 +403,7 @@ async def interrupt_task(task_id: str):
         if response.is_error and response.status_code != 404:
             ensure_provider_success(response.status_code, response.payload, response.headers)
     updated = storage.update_task(task.id, status="interrupted", finished_at=now(), error=f"interrupted ({upstream_status})")
+    logger.bind(task_id=task.id, session_id=task.session_id, upstream_status=upstream_status).warning("task_interrupted")
     return {"task": public_task(updated), "upstream_status": upstream_status}
 
 
@@ -355,12 +416,14 @@ async def admin_create_key(body: dict[str, Any]):
     name = str(body.get("name") or "unnamed")[:120]
     raw = "ak_" + secrets.token_urlsafe(32)
     key = storage.ensure_api_key(name, key_digest(raw), raw[:8])
+    logger.bind(api_key_id=key.id, key_prefix=key.key_prefix).info("downstream_key_created")
     return {"key": raw, "item": public_key(key), "warning": "Save this key now; it will not be shown again."}
 
 
 @app.delete("/admin/api/keys/{key_id}", dependencies=[Depends(admin_guard)])
 async def admin_revoke_key(key_id: str):
     if not storage.revoke_api_key(key_id): raise HTTPException(404, "Active key not found")
+    logger.bind(api_key_id=key_id).warning("downstream_key_revoked")
     return {"ok": True}
 
 

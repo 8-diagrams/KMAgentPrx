@@ -45,6 +45,9 @@ BYTEPLUS_API_KEY=真实的BytePlus ModelArk Key
 ADMIN_TOKEN=高强度随机Token
 KMA_BIND_ADDRESS=127.0.0.1
 KMA_HOST_PORT=8000
+LOG_DIR=./data/logs
+LOG_LEVEL=INFO
+LOG_ROTATION=100 MB
 ```
 
 Knowledge Video 是 BytePlus allowlist 能力，示例端点是 `ap-southeast`；如果 account team 为项目分配了其他区域端点，应以分配结果为准。
@@ -61,7 +64,7 @@ docker compose ps
 curl -fsS http://127.0.0.1:8000/health
 ```
 
-SQLite 位于 Compose 命名卷 `kmagentprx_agent-data`，重新构建镜像或替换源码目录不会删除数据。
+SQLite 位于 Compose 命名卷 `kmagentprx_agent-data`，重新构建镜像或替换源码目录不会删除数据。Loguru JSONL 日志位于同一命名卷的 `/app/data/logs`，轮转压缩但不自动删除，因此需要监控卷容量。`docker compose down -v` 会同时删除 SQLite 和持久化日志。
 
 部署成功后，根路径会跳转到内置 Agent 客户端：
 
@@ -121,6 +124,8 @@ docker compose up -d --build
 
 ```bash
 docker compose logs -f --tail=200 agent-proxy
+docker compose exec agent-proxy ls -lh /app/data/logs
+docker compose exec -T agent-proxy python -m app.tools.export_sessions --include-tasks > sessions.jsonl
 docker compose restart agent-proxy
 docker compose exec agent-proxy python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8000/health").read().decode())'
 docker compose down
