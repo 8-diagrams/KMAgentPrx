@@ -1,0 +1,93 @@
+# Cloud Agent Protocol Adapter
+
+这是一个可运行的 FastAPI 服务，对外兼容火山方舟 Knowledge Video API，对内通过 Provider Adapter 转发到火山或其他云 Agent。当前内置 SQLite，持久化层通过 `Storage` Protocol 隔离，后续增加 MySQL/PostgreSQL 时只需实现同一接口并替换 `storage` 工厂，不需要改 API 路由。
+
+## 功能
+
+- `POST /sessions`：创建会话并把上游 Session ID 映射成代理自己的 ID。
+- `POST /sessions/{session_id}/events`：转发消息；支持 `interact` 分享 Token。
+- `GET /sessions/{session_id}/events/stream`：原样透传 `text/event-stream`，支持 `?share_token=...` 或 `Authorization: Bearer sh_...`。
+- `GET /sessions/{session_id}/events`：转发上游历史查询及分页/过滤参数。
+- `POST /sessions/{session_id}/share`：生成 `view` / `interact` 分享 Token。
+- `/admin`：管理台，支持查看任务、筛选状态、中断任务、生成/撤销下游 Key、查看累计费用和按日费用。中断会按官方协议删除对应上游 Session。
+- `/client`：内置浏览器 Agent 客户端，只需填写系统签发的下游 Key；支持自动创建 Session、消息提交、历史刷新和 SSE 实时事件。[client.html](app/static/client.html) 也可作为单文件直接打开。
+- `GET /health`：健康检查。
+- Provider：默认 `volcengine`；可通过 `X-Agent-Provider` 按 Session 选择其他 adapter。新 adapter 的契约和示例见 [docs/provider-adapters.md](docs/provider-adapters.md)。
+
+任务以本地记录为准。事件提交成功后为 `running`；官方知识视频协议没有统一的成功事件，失败状态会根据 `session.status_idle + retries_exhausted` 更新。费用优先读取上游可能返回的 `usage.cost`、`usage.total_cost` 或 `cost`；官方 Session API 当前不承诺返回账单金额，因此可用 `TASK_DEFAULT_COST` 配置每个已受理任务的固定估算费用。管理台费用用于代理侧归集，不代替火山正式账单。
+
+## 启动
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+# 编辑 .env，至少设置 ADMIN_TOKEN；使用火山 provider 时再设置 VOLCENGINE_API_KEY
+set -a; source .env; set +a
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+云端 Docker Compose 部署、完整包/Commit 增量包上传方式见 [docs/docker-compose-deploy.md](docs/docker-compose-deploy.md)。
+
+默认数据库是 `./data/proxy.db`。也可以指定绝对路径：
+
+```bash
+DATABASE_URL=sqlite:////var/lib/agent-proxy/proxy.db
+```
+
+目前若 `DATABASE_URL` 不是 `sqlite:///...`，服务会明确报错，而不是悄悄把数据写到别处。这是为后续接入 MySQL 的安全边界；新增 `MySQLStorage` 后在应用启动时按 URL scheme 选择实现即可。
+
+## Key 管理
+
+生产环境建议不在 `DOWNSTREAM_API_KEYS` 中长期保存明文，而是第一次启动时通过管理台生成：
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/admin/api/keys \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"my-client"}'
+```
+
+响应中的 `key` 只显示这一次。服务数据库只保存 SHA-256 哈希和前缀，不保存下游 Key 明文。浏览器打开 `http://127.0.0.1:8000/admin` 后输入 `ADMIN_TOKEN` 登录；Token 通过 POST 提交，登录后使用 HttpOnly Cookie 调用管理接口。
+
+## 示例请求
+
+```bash
+export PROXY_KEY='ak_xxx'
+
+curl -sS http://127.0.0.1:8000/sessions \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"scene":"knowledge-video","title":"demo"}'
+
+curl -sS -X POST http://127.0.0.1:8000/sessions/<proxy-session-id>/events \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"events":[{"type":"user.message","content":[{"type":"text","text":"做一条中文科普视频"}]}]}'
+
+curl -N http://127.0.0.1:8000/sessions/<proxy-session-id>/events/stream \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -H 'Accept: text/event-stream'
+```
+
+生成分享：
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/sessions/<proxy-session-id>/share \
+  -H "Authorization: Bearer $PROXY_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"permission":"view","expires_in":86400}'
+
+curl -N 'http://127.0.0.1:8000/sessions/<proxy-session-id>/events/stream?share_token=sh_xxx' \
+  -H 'Accept: text/event-stream'
+```
+
+## 测试与检查
+
+```bash
+pytest -q
+python3 -m py_compile app/*.py
+```
+
+服务不会把任何 provider 的密钥写入响应、日志或数据库。火山地址可用 `VOLCENGINE_BASE_URL` 覆盖，方便在集成测试中指向 mock server。

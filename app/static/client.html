@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Cloud Agent Client</title>
+  <style>
+    :root { --ink:#172033; --muted:#667085; --line:#e4e9f1; --bg:#f4f7fb; --card:#fff; --blue:#1769e0; --blue2:#0e53b7; --green:#16835d; --red:#c33636; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:var(--bg); font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    .shell { display:grid; grid-template-columns:280px minmax(0,1fr); height:100vh; }
+    aside { padding:24px 18px; border-right:1px solid var(--line); background:#fbfcfe; overflow:auto; }
+    main { min-width:0; display:flex; flex-direction:column; }
+    h1 { margin:0 0 4px; font-size:20px; }
+    h2 { margin:24px 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+    .muted { color:var(--muted); font-size:12px; }
+    label { display:block; margin:12px 0 5px; font-weight:600; }
+    input,textarea,button { font:inherit; }
+    input,textarea { width:100%; border:1px solid #cfd7e5; border-radius:9px; padding:10px 11px; background:white; outline:none; }
+    input:focus,textarea:focus { border-color:var(--blue); box-shadow:0 0 0 3px #1769e018; }
+    button { border:0; border-radius:9px; padding:9px 13px; color:white; background:var(--blue); cursor:pointer; font-weight:600; }
+    button:hover { background:var(--blue2); }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    button.secondary { color:var(--ink); background:#e9eef6; }
+    button.secondary:hover { background:#dce4ef; }
+    .row { display:flex; gap:8px; align-items:center; }
+    .row > * { min-width:0; }
+    .row input { flex:1; }
+    .status { display:flex; align-items:center; gap:8px; margin:18px 0; padding:9px 10px; border:1px solid var(--line); border-radius:9px; background:white; }
+    .dot { width:8px; height:8px; border-radius:50%; background:#98a2b3; }
+    .dot.ok { background:var(--green); box-shadow:0 0 0 4px #16835d18; }
+    .dot.bad { background:var(--red); }
+    .session-id { word-break:break-all; font:11px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--muted); }
+    header { height:68px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 24px; border-bottom:1px solid var(--line); background:#ffffffcc; backdrop-filter:blur(8px); }
+    header strong { font-size:16px; }
+    #messages { flex:1; overflow:auto; padding:28px max(24px,calc((100% - 820px)/2)); }
+    .empty { max-width:620px; margin:15vh auto 0; text-align:center; color:var(--muted); }
+    .empty .mark { width:52px; height:52px; margin:0 auto 14px; display:grid; place-items:center; border-radius:15px; color:white; background:linear-gradient(145deg,#1769e0,#7a52d8); font-size:24px; }
+    .message { display:flex; margin:0 0 18px; gap:10px; align-items:flex-start; }
+    .message.user { justify-content:flex-end; }
+    .avatar { flex:none; width:30px; height:30px; display:grid; place-items:center; border-radius:9px; color:white; background:#7a52d8; font-size:12px; font-weight:700; }
+    .user .avatar { order:2; background:#26364d; }
+    .bubble { max-width:min(76%,680px); padding:11px 13px; border:1px solid var(--line); border-radius:4px 13px 13px 13px; background:var(--card); white-space:pre-wrap; overflow-wrap:anywhere; box-shadow:0 2px 6px #233a5b0a; }
+    .user .bubble { color:white; border:0; border-radius:13px 4px 13px 13px; background:var(--blue); }
+    .bubble a { color:#075ecc; }
+    .user .bubble a { color:white; }
+    .event { margin:0 auto 14px; width:max-content; max-width:90%; padding:5px 10px; border-radius:999px; color:var(--muted); background:#e8edf5; font-size:12px; }
+    .event.error { color:#9c1c1c; background:#ffe5e5; }
+    .composer-wrap { flex:none; padding:12px max(24px,calc((100% - 820px)/2)) 20px; background:linear-gradient(#f4f7fb00,#f4f7fb 28%); }
+    .composer { display:flex; gap:10px; align-items:flex-end; padding:10px; border:1px solid #cfd7e5; border-radius:15px; background:white; box-shadow:0 8px 26px #1f3b5d18; }
+    .composer textarea { min-height:46px; max-height:180px; resize:none; border:0; box-shadow:none; padding:10px; }
+    .composer button { height:42px; min-width:72px; }
+    details { margin-top:16px; }
+    summary { cursor:pointer; color:var(--muted); }
+    @media (max-width:760px) {
+      .shell { display:block; height:auto; min-height:100vh; }
+      aside { border-right:0; border-bottom:1px solid var(--line); }
+      main { height:70vh; min-height:560px; }
+      .bubble { max-width:88%; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <h1>Cloud Agent</h1>
+    <div class="muted">火山协议兼容客户端</div>
+
+    <div class="status"><span id="statusDot" class="dot"></span><span id="statusText">等待配置 Key</span></div>
+
+    <label for="apiKey">系统 API Key</label>
+    <div class="row">
+      <input id="apiKey" type="password" autocomplete="off" placeholder="ak_...">
+      <button id="saveKey" type="button">应用</button>
+    </div>
+    <div class="muted" style="margin-top:6px">Key 只保存在当前浏览器标签页。</div>
+
+    <label for="sessionTitle">Session 标题</label>
+    <input id="sessionTitle" value="Cloud Agent 对话" maxlength="255">
+    <div class="row" style="margin-top:10px">
+      <button id="newSession" type="button">新建 Session</button>
+      <button id="loadHistory" class="secondary" type="button">刷新历史</button>
+    </div>
+
+    <h2>当前 Session</h2>
+    <div id="sessionId" class="session-id">尚未创建</div>
+
+    <details>
+      <summary>高级设置</summary>
+      <label for="apiBase">API Base URL</label>
+      <input id="apiBase" inputmode="url" placeholder="https://agent.example.com">
+      <label for="provider">Provider（可选）</label>
+      <input id="provider" placeholder="使用服务端默认 Provider">
+    </details>
+  </aside>
+
+  <main>
+    <header><strong id="chatTitle">新对话</strong><span id="streamState" class="muted">SSE 未连接</span></header>
+    <div id="messages">
+      <div id="empty" class="empty"><div class="mark">A</div><h1>开始调用云端 Agent</h1><p>填写系统签发的 API Key，然后直接发送消息。客户端会自动创建 Session 并连接实时事件流。</p></div>
+    </div>
+    <div class="composer-wrap">
+      <div class="composer">
+        <textarea id="prompt" rows="1" placeholder="输入任务，Enter 发送，Shift+Enter 换行"></textarea>
+        <button id="send" type="button">发送</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const readStorage = (name, key) => { try { return window[name].getItem(key) || ''; } catch (_) { return ''; } };
+  const writeStorage = (name, key, value) => { try { window[name].setItem(key, value); } catch (_) {} };
+  const sameOriginBase = location.protocol === 'http:' || location.protocol === 'https:' ? location.origin : '';
+  const state = {
+    key: readStorage('sessionStorage', 'kmagentprx.key'),
+    baseUrl: readStorage('localStorage', 'kmagentprx.baseUrl') || sameOriginBase || 'http://127.0.0.1:8000',
+    sessionId: '', controller: null, streamReady: false, seen: new Set()
+  };
+  $('apiKey').value = state.key;
+  $('apiBase').value = state.baseUrl;
+
+  function setStatus(text, kind='') {
+    $('statusText').textContent = text;
+    $('statusDot').className = 'dot' + (kind ? ' ' + kind : '');
+  }
+
+  function errorMessage(payload, fallback) {
+    return payload?.error?.message || payload?.detail?.error?.message || payload?.detail || fallback;
+  }
+
+  function apiUrl(path) {
+    const base = state.baseUrl.replace(/\/+$/, '');
+    return `${base}${path.startsWith('/') ? path : '/' + path}`;
+  }
+
+  async function request(path, options={}) {
+    if (!state.key) throw new Error('请先配置系统 API Key');
+    const headers = { 'Authorization': `Bearer ${state.key}`, ...(options.headers || {}) };
+    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    const response = await fetch(apiUrl(path), { ...options, headers });
+    const contentType = response.headers.get('content-type') || '';
+    const payload = contentType.includes('json') ? await response.json() : await response.text();
+    if (!response.ok) throw new Error(errorMessage(payload, `HTTP ${response.status}`));
+    return payload;
+  }
+
+  function hideEmpty() { $('empty')?.remove(); }
+
+  function appendRichText(container, text) {
+    const value = String(text || '');
+    const pattern = /\[([^\]]+)\]\((https:\/\/[^)\s]+)\)|(https:\/\/[^\s<]+)/g;
+    let cursor = 0, match;
+    while ((match = pattern.exec(value))) {
+      container.append(document.createTextNode(value.slice(cursor, match.index)));
+      const link = document.createElement('a');
+      link.href = match[2] || match[3];
+      link.textContent = match[1] || match[3];
+      link.target = '_blank'; link.rel = 'noopener noreferrer';
+      container.append(link); cursor = pattern.lastIndex;
+    }
+    container.append(document.createTextNode(value.slice(cursor)));
+  }
+
+  function addMessage(role, text, id='') {
+    if (id && state.seen.has(id)) return;
+    if (id) state.seen.add(id);
+    hideEmpty();
+    const row = document.createElement('div'); row.className = `message ${role}`;
+    const avatar = document.createElement('div'); avatar.className = 'avatar'; avatar.textContent = role === 'user' ? '你' : 'AI';
+    const bubble = document.createElement('div'); bubble.className = 'bubble'; appendRichText(bubble, text);
+    row.append(avatar, bubble); $('messages').append(row); row.scrollIntoView({ behavior:'smooth', block:'end' });
+  }
+
+  function addEvent(text, error=false) {
+    hideEmpty();
+    const item = document.createElement('div'); item.className = 'event' + (error ? ' error' : ''); item.textContent = text;
+    $('messages').append(item); item.scrollIntoView({ behavior:'smooth', block:'end' });
+  }
+
+  function contentText(event) {
+    if (typeof event.content === 'string') return event.content;
+    if (!Array.isArray(event.content)) return '';
+    return event.content.filter(x => x && x.type === 'text' && x.text).map(x => x.text).join('\n');
+  }
+
+  function handleEvent(event) {
+    if (!event || typeof event !== 'object') return;
+    const id = event.id || '';
+    const text = contentText(event);
+    if (event.type === 'agent.message' && text) addMessage('agent', text, id);
+    else if (event.type === 'user.message' && text) addMessage('user', text, id);
+    else if (event.type === 'session.status_idle' && event.stop_reason?.type === 'retries_exhausted') addEvent('Agent 执行失败：重试次数已耗尽', true);
+    else if (event.type?.includes('tool_use')) addEvent(`Agent 正在调用工具：${event.name || event.type}`);
+    else if (event.type?.includes('tool_result') && event.is_error) addEvent('Agent 工具调用失败', true);
+  }
+
+  async function consumeSse(body, signal) {
+    const reader = body.getReader(), decoder = new TextDecoder(); let buffer = '';
+    try {
+      while (true) {
+        const { value, done } = await reader.read(); if (done) break;
+        buffer += decoder.decode(value, {stream:true}); buffer = buffer.replace(/\r\n/g, '\n');
+        let boundary;
+        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
+          const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+          if (!data || data === '[DONE]') continue;
+          try { handleEvent(JSON.parse(data)); } catch (_) { /* Ignore non-JSON provider events. */ }
+        }
+      }
+    } finally {
+      if (!signal.aborted) { state.streamReady = false; $('streamState').textContent = 'SSE 已断开'; }
+    }
+  }
+
+  async function startStream() {
+    if (!state.sessionId || state.streamReady) return;
+    state.controller?.abort(); state.controller = new AbortController();
+    $('streamState').textContent = 'SSE 连接中…';
+    const response = await fetch(apiUrl(`/sessions/${encodeURIComponent(state.sessionId)}/events/stream`), {
+      headers:{'Authorization':`Bearer ${state.key}`, 'Accept':'text/event-stream'}, signal:state.controller.signal
+    });
+    if (!response.ok) {
+      let payload = {}; try { payload = await response.json(); } catch (_) {}
+      throw new Error(errorMessage(payload, `SSE HTTP ${response.status}`));
+    }
+    state.streamReady = true; $('streamState').textContent = 'SSE 已连接';
+    void consumeSse(response.body, state.controller.signal).catch(error => {
+      if (error.name !== 'AbortError') addEvent(`实时连接异常：${error.message}`, true);
+    });
+  }
+
+  async function createSession() {
+    state.controller?.abort(); state.streamReady = false; state.seen.clear();
+    const title = $('sessionTitle').value.trim() || 'Cloud Agent 对话';
+    const headers = {}, provider = $('provider').value.trim();
+    if (provider) headers['X-Agent-Provider'] = provider;
+    setStatus('创建 Session…');
+    const session = await request('/sessions', { method:'POST', headers, body:JSON.stringify({scene:'knowledge-video', title}) });
+    state.sessionId = session.id; $('sessionId').textContent = session.id; $('chatTitle').textContent = title;
+    $('messages').innerHTML = ''; addEvent(`Session 已创建 · ${session.id.slice(0, 12)}…`);
+    await startStream(); setStatus('已连接', 'ok'); return session.id;
+  }
+
+  async function loadHistory() {
+    if (!state.sessionId) throw new Error('请先创建 Session');
+    const payload = await request(`/sessions/${encodeURIComponent(state.sessionId)}/events?order=asc&limit=100`);
+    const events = payload.data || payload.events || [];
+    events.forEach(handleEvent); addEvent(`历史消息已刷新，共 ${events.length} 条`);
+  }
+
+  async function send() {
+    const text = $('prompt').value.trim(); if (!text) return;
+    $('send').disabled = true;
+    try {
+      if (!state.sessionId) await createSession();
+      if (!state.streamReady) await startStream();
+      const clientId = `client-${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`;
+      addMessage('user', text, `local-${clientId}`); $('prompt').value = ''; resizePrompt();
+      await request(`/sessions/${encodeURIComponent(state.sessionId)}/events`, {
+        method:'POST', body:JSON.stringify({events:[{id:clientId, type:'user.message', content:[{type:'text', text}]}]})
+      });
+      setStatus('Agent 执行中', 'ok');
+    } catch (error) { addEvent(error.message, true); setStatus('请求失败', 'bad'); }
+    finally { $('send').disabled = false; $('prompt').focus(); }
+  }
+
+  function resizePrompt() { const el=$('prompt'); el.style.height='auto'; el.style.height=Math.min(el.scrollHeight,180)+'px'; }
+  $('saveKey').onclick = () => {
+    state.key = $('apiKey').value.trim(); writeStorage('sessionStorage', 'kmagentprx.key', state.key);
+    state.baseUrl = $('apiBase').value.trim().replace(/\/+$/, '') || sameOriginBase;
+    writeStorage('localStorage', 'kmagentprx.baseUrl', state.baseUrl);
+    setStatus(state.key ? 'Key 已应用' : '等待配置 Key', state.key ? 'ok' : '');
+  };
+  $('newSession').onclick = () => createSession().catch(e => { addEvent(e.message,true); setStatus('创建失败','bad'); });
+  $('loadHistory').onclick = () => loadHistory().catch(e => addEvent(e.message,true));
+  $('send').onclick = send;
+  $('prompt').addEventListener('input', resizePrompt);
+  $('prompt').addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } });
+  window.addEventListener('beforeunload', () => state.controller?.abort());
+  if (state.key) setStatus('Key 已加载', 'ok');
+})();
+</script>
+</body>
+</html>
