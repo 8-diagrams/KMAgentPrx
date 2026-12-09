@@ -86,6 +86,30 @@ docker compose exec -T agent-proxy python -m app.tools.export_sessions \
   --format json
 ```
 
+## 查询已完成任务与 Session 用量
+
+服务端只读工具会从 SQLite 解析代理 Session 与上游 Session 的映射。`list` 不访问云端；`usage` 使用服务端环境中的 `BYTEPLUS_API_KEY` 调用 Provider 的 Session 详情接口，不输出密钥或消息正文。
+
+```bash
+# 列出本地任务
+docker compose exec -T agent-proxy \
+  python -m app.tools.session_usage list
+
+# 只看已经结束的任务，输出 JSON
+docker compose exec -T agent-proxy \
+  python -m app.tools.session_usage --format json list --completed
+
+# 用代理 Session ID 查询累计 Token、缓存、运行时长、工具和模型信息
+docker compose exec -T agent-proxy \
+  python -m app.tools.session_usage usage --session-id '<proxy-session-id>'
+
+# 也可以从本地 Task ID 反查所属 Session
+docker compose exec -T agent-proxy \
+  python -m app.tools.session_usage usage --task-id '<task-id>'
+```
+
+BytePlus `GET /sessions/{id}` 返回的是 Session 累计 usage，不是单轮增量。标准响应提供总输入/输出 Token、缓存 Token、`active_seconds` 和工具请求次数，但通常只提供绑定的 Agent ID，不保证提供各模型的 Token 拆分。工具仅在上游明确返回 `model_usage`、`by_model` 等模型级字段时填充 `model_breakdown`；否则返回 `model_breakdown_available: false`，不会猜测模型费用构成。
+
 ## 示例请求
 
 ```bash
