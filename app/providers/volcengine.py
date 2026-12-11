@@ -49,7 +49,8 @@ def _request_context(method: str, path: str) -> tuple[str, str | None]:
 class VolcengineProvider:
     name = "volcengine"
 
-    def __init__(self, base_url: str, api_key: str, timeout: float, default_cost: float = 0.0):
+    def __init__(self, base_url: str, api_key: str, timeout: float, default_cost: float = 0.0, provider_name: str = "volcengine"):
+        self.name = provider_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
@@ -61,7 +62,7 @@ class VolcengineProvider:
 
     async def _request(self, method: str, path: str, *, body: Any = None, params: Any = None) -> ProviderResponse:
         started = time.perf_counter(); operation, upstream_session_id = _request_context(method, path)
-        log = logger.bind(provider="modelark", operation=operation, upstream_session_id=upstream_session_id)
+        log = logger.bind(provider=self.name, protocol="modelark", operation=operation, upstream_session_id=upstream_session_id)
         try:
             async with httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout) as client:
                 response = await client.request(method, path, json=body, params=params, headers=self.headers)
@@ -92,7 +93,7 @@ class VolcengineProvider:
 
     async def stream_events(self, provider_session_id: str, params: list[tuple[str, str]]) -> ProviderStream:
         started = time.perf_counter()
-        log = logger.bind(provider="modelark", operation="stream_events", upstream_session_id=provider_session_id)
+        log = logger.bind(provider=self.name, protocol="modelark", operation="stream_events", upstream_session_id=provider_session_id)
         client = httpx.AsyncClient(base_url=self.base_url, timeout=None)
         request = client.build_request(
             "GET",

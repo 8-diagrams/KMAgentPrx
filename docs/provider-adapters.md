@@ -2,9 +2,28 @@
 
 代理对外始终暴露火山兼容的 Session + Event + SSE 协议。云厂商差异收敛在 `AgentProvider`，API 路由、下游 Key、分享 Token、任务记录和管理台不感知厂商 SDK。
 
+## 同协议的多个 BytePlus 账户
+
+多个账户不需要编写 adapter。主账户通过 `BYTEPLUS_*` 配置，并用 `BYTEPLUS_PROVIDER_NAME` 指定客户端看到的名称；额外账户通过 `BYTEPLUS_PROVIDER_INSTANCES` 注册：
+
+```dotenv
+BYTEPLUS_PROVIDER_NAME=video-a
+BYTEPLUS_BASE_URL=https://ark.ap-southeast.bytepluses.com/api/v3
+BYTEPLUS_API_KEY=ark-account-a
+
+BYTEPLUS_PROVIDER_INSTANCES=video-b=BYTEPLUS_VIDEO_B
+BYTEPLUS_VIDEO_B_BASE_URL=https://ark.ap-southeast.bytepluses.com/api/v3
+BYTEPLUS_VIDEO_B_API_KEY=ark-account-b
+
+DEFAULT_AGENT_PROVIDER=video-a
+```
+
+`video-a`、`video-b` 是本系统的路由名称；`BYTEPLUS_VIDEO_B` 是读取环境变量时使用的前缀。可以继续用逗号追加账户，例如 `video-b=BYTEPLUS_VIDEO_B,marketing=BYTEPLUS_MARKETING`。API Key 只留在服务端，`GET /providers` 和 HTML 客户端仅返回路由名称。
+
 ## 路由规则
 
 - 创建 Session 时可带 `X-Agent-Provider: provider-name`。
+- `GET /providers` 使用下游 Key 鉴权，返回客户端可选择的 provider 名称和默认项；不会返回任何云端密钥。
 - 未传时使用 `DEFAULT_AGENT_PROVIDER`。
 - 选中的 provider 会写入 Session；后续事件、历史、SSE 和中断始终使用该 provider，不能中途切换。
 - 不使用扩展头的老客户端仍按原方式工作。
@@ -124,6 +143,8 @@ curl -X POST http://127.0.0.1:8000/sessions \
 ```
 
 `GET /health` 和 `GET /admin/api/providers` 会返回已加载 provider。若删除一个仍有历史 Session 使用的 adapter，该 Session 会返回 503，而不会错误地切到另一个云厂商。
+
+内置 `client.html` 会自动调用 `GET /providers` 渲染下拉框，因此注册新的 adapter 后不需要再次修改前端。重启服务后，新引擎会自动出现在“新 Session 后端引擎”中。
 
 ## 适配时必须保持的火山语义
 

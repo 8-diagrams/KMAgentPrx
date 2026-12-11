@@ -103,6 +103,11 @@ def _find_mapping(payload: Any, key: str) -> dict[str, Any]:
             found = _find_mapping(payload.get(nested_key), key)
             if found:
                 return found
+    elif isinstance(payload, list):
+        for item in payload:
+            found = _find_mapping(item, key)
+            if found:
+                return found
     return {}
 
 
@@ -114,7 +119,23 @@ def _find_scalar(payload: Any, key: str) -> Any:
             found = _find_scalar(payload.get(nested_key), key)
             if found is not None:
                 return found
+    elif isinstance(payload, list):
+        for item in payload:
+            found = _find_scalar(item, key)
+            if found is not None:
+                return found
     return None
+
+
+def _agent(payload: Any) -> dict[str, Any]:
+    agent = _find_mapping(payload, "agent")
+    if agent:
+        return agent
+    for key in ("agent_id", "managed_agent_id"):
+        identifier = _find_scalar(payload, key)
+        if isinstance(identifier, str) and identifier:
+            return {"id": identifier}
+    return {}
 
 
 def _model_breakdown(value: Any) -> dict[str, dict[str, int | float]]:
@@ -149,29 +170,31 @@ def _model_breakdown(value: Any) -> dict[str, dict[str, int | float]]:
 
 def usage_report(payload: Any, *, proxy_session_id: str, upstream_session_id: str, provider: str) -> dict[str, Any]:
     usage = _find_usage(payload)
+    usage_available = bool(usage)
     models = _model_breakdown(payload)
-    input_tokens = _number(usage.get("input_tokens")) or 0
-    output_tokens = _number(usage.get("output_tokens")) or 0
-    cache_read = _number(usage.get("cache_read_input_tokens")) or 0
+    input_tokens = (_number(usage.get("input_tokens")) or 0) if usage_available else None
+    output_tokens = (_number(usage.get("output_tokens")) or 0) if usage_available else None
+    cache_read = (_number(usage.get("cache_read_input_tokens")) or 0) if usage_available else None
     cache_creation = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), Mapping) else {}
-    cache_written = sum((_number(item) or 0) for item in cache_creation.values()) if isinstance(cache_creation, Mapping) else 0
+    cache_written = sum((_number(item) or 0) for item in cache_creation.values()) if usage_available else None
     return {
         "proxy_session_id": proxy_session_id,
         "upstream_session_id": upstream_session_id,
         "provider": provider,
         "status": _find_scalar(payload, "status"),
-        "agent": _find_mapping(payload, "agent"),
+        "agent": _agent(payload),
+        "usage_available": usage_available,
         "tokens": {
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
-            "total_tokens": input_tokens + output_tokens,
+            "total_tokens": input_tokens + output_tokens if usage_available else None,
             "cache_read_input_tokens": cache_read,
             "cache_creation_input_tokens": cache_written,
-            "uncached_input_tokens": max(0, input_tokens - cache_read - cache_written),
+            "uncached_input_tokens": max(0, input_tokens - cache_read - cache_written) if usage_available else None,
         },
-        "active_seconds": _number(usage.get("active_seconds")) or 0,
+        "active_seconds": (_number(usage.get("active_seconds")) or 0) if usage_available else None,
         "server_tool_use": usage.get("server_tool_use", {}),
-        "server_tool_requests": _tool_requests(usage.get("server_tool_use", {})),
+        "server_tool_requests": _tool_requests(usage.get("server_tool_use", {})) if usage_available else None,
         "model_refs": _model_refs(payload),
         "model_breakdown": models,
         "model_breakdown_available": bool(models),
@@ -207,7 +230,7 @@ def list_records(storage: Storage, *, limit: int, status: str | None, session_id
     return records[:limit]
 
 
-async def fetch_usage(storage: Storage, registry: Any, *, session_id: str | None, task_id: str | None) -> dict[str, Any]:
+async def fetch_usage(storage: Storage, registry: Any, *, session_id: str | None, task_id: str | None, include_raw: bool = False) -> dict[str, Any]:
     if task_id:
         task = storage.get_task(task_id)
         if not task:
@@ -227,6 +250,14 @@ async def fetch_usage(storage: Storage, registry: Any, *, session_id: str | None
     report["source"] = "provider.get_session"
     report["upstream_request_id"] = response.headers.get("X-Request-Id") or response.headers.get("x-request-id")
     report["note"] = "Session usage is cumulative. Model breakdown is only available when the provider returns model-level usage fields."
+    warnings = []
+    if not report["usage"]:
+        warnings.append("Provider Session response did not contain a usage object; zero token values mean unavailable, not confirmed zero usage.")
+    if not report["agent"]:
+        warnings.append("Provider Session response did not contain agent or agent_id.")
+    report["warnings"] = warnings
+    if include_raw:
+        report["raw_session_response"] = response.payload
     return report
 
 
@@ -250,6 +281,7 @@ def parser() -> argparse.ArgumentParser:
     usage = sub.add_parser("usage", help="Query cumulative usage for a proxy Session")
     usage.add_argument("--session-id")
     usage.add_argument("--task-id")
+    usage.add_argument("--include-raw", action="store_true", help="Include the upstream Session response for schema diagnosis")
     return root
 
 
@@ -273,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
 
         registry = load_provider_registry(settings)
         try:
-            report = asyncio.run(fetch_usage(storage, registry, session_id=arguments.session_id, task_id=arguments.task_id))
+            report = asyncio.run(fetch_usage(storage, registry, session_id=arguments.session_id, task_id=arguments.task_id, include_raw=arguments.include_raw))
         except ProviderError as error:
             raise RuntimeError(f"Provider returned HTTP {error.status_code}: {error.payload}") from error
         print(json.dumps(report, ensure_ascii=False, indent=2))

@@ -129,6 +129,14 @@ class ApiTest(unittest.TestCase):
         response = self.client.post("/sessions", headers={**self.auth, "X-Agent-Provider": "missing"}, json={})
         self.assertEqual(response.status_code, 400)
 
+    def test_downstream_client_can_list_provider_choices(self):
+        main.providers.register(self.fake_provider, "other-cloud")
+        response = self.client.get("/providers", headers=self.auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["default"], "fake")
+        self.assertEqual([item["id"] for item in response.json()["data"]], ["fake", "other-cloud"])
+        self.assertEqual(self.client.get("/providers").status_code, 401)
+
     def test_provider_alias_is_persisted(self):
         main.providers.register(self.fake_provider, "other-cloud")
         response = self.client.post("/sessions", headers={**self.auth, "X-Agent-Provider": "other-cloud"}, json={})

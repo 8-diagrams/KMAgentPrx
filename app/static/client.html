@@ -165,8 +165,11 @@
       <summary>高级设置</summary>
       <label for="apiBase">API Base URL</label>
       <input id="apiBase" inputmode="url" placeholder="https://agent.example.com">
-      <label for="provider">Provider（可选）</label>
-      <input id="provider" placeholder="使用服务端默认 Provider">
+      <label for="provider">新 Session 后端引擎</label>
+      <select id="provider">
+        <option value="">服务端默认引擎</option>
+      </select>
+      <div id="providerHint" class="muted" style="margin-top:6px">应用 API Key 后自动读取可用引擎。</div>
     </details>
   </aside>
 
@@ -220,7 +223,8 @@
     statusEndpointAvailable: true, liveActivity: null, reconnectTimer: null, reconnectAttempt: 0,
     partialMessages: new Map(), lastSseAt: 0, liveAgentId: '', liveAgentSequence: 0,
     pendingLiveAgent: null, liveRenderFrame: 0,
-    eventRows: new Map(), contentRows: new Map(), notices: new Map(), artifacts: new Map(), sessions: []
+    eventRows: new Map(), contentRows: new Map(), notices: new Map(), artifacts: new Map(), sessions: [],
+    providers: [], defaultProvider: ''
   };
   $('apiKey').value = state.key;
   $('apiBase').value = state.baseUrl;
@@ -250,6 +254,36 @@
       const error = new Error(errorMessage(payload, `HTTP ${response.status}`)); error.status = response.status; throw error;
     }
     return payload;
+  }
+
+  async function loadProviders() {
+    const select = $('provider');
+    const preferred = select.value || readStorage('localStorage', 'kmagentprx.provider');
+    try {
+      const payload = await request('/providers');
+      state.providers = Array.isArray(payload.data) ? payload.data : [];
+      state.defaultProvider = payload.default || '';
+      select.replaceChildren();
+      state.providers.forEach(item => {
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.id + (item.default ? '（默认）' : '');
+        select.append(option);
+      });
+      if (!state.providers.length) {
+        const option = document.createElement('option'); option.value = ''; option.textContent = '没有可用引擎'; select.append(option);
+      }
+      select.value = state.providers.some(item => item.id === preferred) ? preferred : state.defaultProvider;
+      select.disabled = !state.providers.length;
+      $('providerHint').textContent = state.providers.length
+        ? `共 ${state.providers.length} 个引擎；选择仅影响新建 Session，已有 Session 不会切换。`
+        : '服务端没有返回可用引擎。';
+    } catch (error) {
+      select.replaceChildren();
+      const option = document.createElement('option'); option.value = ''; option.textContent = '无法读取引擎'; select.append(option);
+      select.disabled = true;
+      $('providerHint').textContent = `引擎列表加载失败：${error.message}`;
+    }
   }
 
   function hideEmpty() { $('empty')?.remove(); }
@@ -828,6 +862,7 @@
     stopStream(); stopStatusPolling(); resetSessionPresentation();
     state.statusEndpointAvailable = true;
     state.sessionId = session.id; $('sessionId').textContent = session.id;
+    if (session.provider && state.providers.some(item => item.id === session.provider)) $('provider').value = session.provider;
     $('sessionTitle').value = session.title || 'Knowledge Video'; $('chatTitle').textContent = session.title || 'Knowledge Video';
     addEvent(`已打开历史 Session · ${session.id.slice(0, 12)}…`); renderSessions();
     try {
@@ -846,12 +881,13 @@
     stopStream(); stopStatusPolling();
     resetSessionPresentation(); state.statusEndpointAvailable = true;
     const title = $('sessionTitle').value.trim() || 'Knowledge Video';
-    const headers = {}, provider = $('provider').value.trim();
+    const headers = {}, provider = $('provider').value;
     if (provider) headers['X-Agent-Provider'] = provider;
     setStatus('创建 Session…');
     const session = await request('/sessions', { method:'POST', headers, body:JSON.stringify({scene:'knowledge-video', title}) });
     state.sessionId = session.id; $('sessionId').textContent = session.id; $('chatTitle').textContent = title;
-    rememberSession({id:session.id, title, provider:provider || 'default', created_at:new Date().toISOString()});
+    const selectedProvider = provider || state.defaultProvider || 'default';
+    rememberSession({id:session.id, title, provider:selectedProvider, created_at:new Date().toISOString()});
     addEvent(`Session 已创建 · ${session.id.slice(0, 12)}…`);
     applySessionStatus(payloadStatus(session), false);
     await startStream(); startStatusPolling();
@@ -917,8 +953,10 @@
     writeStorage('localStorage', 'kmagentprx.baseUrl', state.baseUrl);
     state.statusEndpointAvailable = true;
     setStatus(state.key ? 'Key 已应用' : '等待配置 Key', state.key ? 'ok' : '');
+    void loadProviders();
     loadSessions().catch(error => addEvent(`历史会话加载失败：${error.message}`, true));
   };
+  $('provider').addEventListener('change', () => writeStorage('localStorage', 'kmagentprx.provider', $('provider').value));
   $('newSession').onclick = () => createSession().catch(e => { addEvent(e.message,true); setStatus('创建失败','bad'); });
   $('loadHistory').onclick = () => loadHistory().catch(e => addEvent(e.message,true));
   $('refreshSessions').onclick = () => loadSessions().catch(e => addEvent(`历史会话加载失败：${e.message}`,true));
@@ -939,6 +977,7 @@
   renderSendButton(); renderSessionState(); renderArtifacts();
   if (state.key) {
     setStatus('Key 已加载', 'ok');
+    loadProviders();
     loadSessions().catch(error => addEvent(`历史会话加载失败：${error.message}`, true));
   }
 })();

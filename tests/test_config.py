@@ -47,6 +47,27 @@ class SettingsTest(unittest.TestCase):
 
         self.assertEqual(registry.default_name, "byteplus")
         self.assertIs(registry.get("byteplus"), registry.get("volcengine"))
+        self.assertEqual(registry.public_names, ["byteplus"])
+
+    def test_multiple_named_byteplus_accounts(self):
+        environment = {
+            "BYTEPLUS_PROVIDER_NAME": "video-a",
+            "BYTEPLUS_BASE_URL": "https://a.example/api/v3",
+            "BYTEPLUS_API_KEY": "key-a",
+            "BYTEPLUS_PROVIDER_INSTANCES": "video-b=BYTEPLUS_VIDEO_B",
+            "BYTEPLUS_VIDEO_B_BASE_URL": "https://b.example/api/v3/",
+            "BYTEPLUS_VIDEO_B_API_KEY": "key-b",
+            "DEFAULT_AGENT_PROVIDER": "video-a",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            settings = Settings.from_env()
+        registry = load_provider_registry(settings)
+
+        self.assertEqual(settings.byteplus_provider_instances, (("video-b", "https://b.example/api/v3", "key-b"),))
+        self.assertEqual(registry.public_names, ["video-a", "video-b"])
+        self.assertEqual(registry.get("video-a").base_url, "https://a.example/api/v3")
+        self.assertEqual(registry.get("video-b").base_url, "https://b.example/api/v3")
+        self.assertIs(registry.get("video-a"), registry.get("byteplus"))
 
 
 if __name__ == "__main__":

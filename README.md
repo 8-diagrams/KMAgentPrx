@@ -14,7 +14,9 @@
 - `/admin`：管理台，支持查看任务、筛选状态、中断任务、生成/撤销下游 Key、查看累计费用和按日费用。中断会按官方协议删除对应上游 Session。
 - `/client`：内置浏览器 Agent 客户端，只需填写系统签发的下游 Key；左侧可恢复历史 Session，中间为固定输入区和独立滚动的消息区，右侧归集 Agent 的中间产物与最终产物。SSE 支持直接事件、包装事件、增量消息及断线重连，并用状态/历史轮询补偿；同时支持选项按钮、媒体预览和重复日志原位累计。运行中仍可继续向同一 Session 提交消息。[client.html](app/static/client.html) 也可作为单文件直接打开。
 - `GET /health`：健康检查。
-- Provider：国际版默认 `byteplus`，并保留 `volcengine` 兼容别名；可通过 `X-Agent-Provider` 按 Session 选择其他 adapter。新 adapter 的契约和示例见 [docs/provider-adapters.md](docs/provider-adapters.md)。
+- Provider：国际版默认 `byteplus`，并保留 `volcengine` 兼容别名；可通过 `X-Agent-Provider` 按 Session 选择其他 adapter。`GET /providers` 向已鉴权客户端提供可选引擎列表，内置 HTML 会自动渲染为下拉框。新 adapter 的契约和示例见 [docs/provider-adapters.md](docs/provider-adapters.md)。
+
+同一 BytePlus 协议下的多个账户无需开发 adapter：用 `BYTEPLUS_PROVIDER_NAME` 命名主账户，再用 `BYTEPLUS_PROVIDER_INSTANCES=名称=环境变量前缀` 注册额外账户。每个 Session 创建时选择一个账户，后续请求固定使用该账户。完整示例见 [Provider 接入文档](docs/provider-adapters.md)。
 
 任务以本地记录为准。事件提交成功后为 `running`；官方知识视频协议没有统一的成功事件，失败状态会根据 `session.status_idle + retries_exhausted` 更新。费用优先读取上游可能返回的 `usage.cost`、`usage.total_cost` 或 `cost`；官方 Session API 当前不承诺返回账单金额，因此可用 `TASK_DEFAULT_COST` 配置每个已受理任务的固定估算费用。管理台费用用于代理侧归集，不代替 BytePlus 正式账单。
 
@@ -106,9 +108,13 @@ docker compose exec -T agent-proxy \
 # 也可以从本地 Task ID 反查所属 Session
 docker compose exec -T agent-proxy \
   python -m app.tools.session_usage usage --task-id '<task-id>'
+
+# usage/agent 为空时，临时输出上游 Session 响应用于核对字段结构
+docker compose exec -T agent-proxy \
+  python -m app.tools.session_usage usage --task-id '<task-id>' --include-raw
 ```
 
-BytePlus `GET /sessions/{id}` 返回的是 Session 累计 usage，不是单轮增量。标准响应提供总输入/输出 Token、缓存 Token、`active_seconds` 和工具请求次数，但通常只提供绑定的 Agent ID，不保证提供各模型的 Token 拆分。工具仅在上游明确返回 `model_usage`、`by_model` 等模型级字段时填充 `model_breakdown`；否则返回 `model_breakdown_available: false`，不会猜测模型费用构成。
+BytePlus `GET /sessions/{id}` 返回的是 Session 累计 usage，不是单轮增量。标准响应提供总输入/输出 Token、缓存 Token、`active_seconds` 和工具请求次数，但通常只提供绑定的 Agent ID，不保证提供各模型的 Token 拆分。工具仅在上游明确返回 `model_usage`、`by_model` 等模型级字段时填充 `model_breakdown`；否则返回 `model_breakdown_available: false`，不会猜测模型费用构成。若 Provider 完全不返回 `usage`，`usage_available` 为 `false`，Token 和运行秒数为 `null`，表示数据不可用而不是真实消耗为零。
 
 ## 示例请求
 

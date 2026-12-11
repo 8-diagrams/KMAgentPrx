@@ -34,6 +34,7 @@ class SessionUsageTest(unittest.TestCase):
         self.assertEqual(report["tokens"]["total_tokens"], 1120)
         self.assertEqual(report["tokens"]["uncached_input_tokens"], 700)
         self.assertEqual(report["server_tool_requests"], 3)
+        self.assertTrue(report["usage_available"])
         self.assertEqual(report["model_refs"], ["seed-model"])
         self.assertTrue(report["model_breakdown_available"])
         self.assertEqual(report["agent"]["id"], "agent-1")
@@ -66,12 +67,26 @@ class SessionUsageTest(unittest.TestCase):
             registry = ProviderRegistry("fake")
             provider = FakeProvider()
             registry.register(provider)
-            report = asyncio.run(fetch_usage(storage, registry, session_id=None, task_id=completed.id))
+            report = asyncio.run(fetch_usage(storage, registry, session_id=None, task_id=completed.id, include_raw=True))
 
             self.assertEqual(provider.requested, "upstream-session")
             self.assertEqual(report["proxy_session_id"], session.id)
             self.assertEqual(report["tokens"]["total_tokens"], 12)
             self.assertEqual(report["upstream_request_id"], "request-1")
+            self.assertEqual(report["raw_session_response"]["status"], "idle")
+
+    def test_missing_usage_is_reported_as_unavailable(self):
+        report = usage_report(
+            {"status": "idle", "agent_id": "agent-legacy"},
+            proxy_session_id="proxy-1",
+            upstream_session_id="upstream-1",
+            provider="volcengine",
+        )
+
+        self.assertFalse(report["usage_available"])
+        self.assertIsNone(report["tokens"]["total_tokens"])
+        self.assertIsNone(report["active_seconds"])
+        self.assertEqual(report["agent"]["id"], "agent-legacy")
 
 
 if __name__ == "__main__":

@@ -233,6 +233,15 @@ async def health() -> dict[str, Any]:
     return {"status": "ok", "providers": providers.names, "default_provider": providers.default_name}
 
 
+@app.get("/providers")
+async def list_providers(api_key: ApiKey = Depends(downstream_key)) -> dict[str, Any]:
+    """Return safe provider choices to an authenticated client."""
+    return {
+        "data": [{"id": name, "default": name == providers.default_name} for name in providers.public_names],
+        "default": providers.default_name,
+    }
+
+
 @app.get("/", include_in_schema=False)
 async def root():
     return RedirectResponse("/client", status_code=307)
